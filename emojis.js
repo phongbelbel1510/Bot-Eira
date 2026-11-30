@@ -13,8 +13,8 @@ module.exports = {
     },
     RARITY: {
         common: '🪨',
-        uncommon: '🌿',
-        rare: '💧',
+        uncommon: '🍀',
+        rare: '💎',
         epic: '🔮',
         legendary: '👑',
         mythic: '✨',
