@@ -8,13 +8,13 @@
 //   evuon mua <hạt> [số lượng|max]  mua hạt giống
 //   evuon mo                        mở thêm ô vườn (tối đa 8 ô)
 //   evuon hat                       bảng hạt giống
-// Phân bón và thuốc mua ở eshopvuon. Logic nằm ở utils/farm.js, số liệu ở data/farm.js.
+// Phân bón và thuốc mua ở eshopvuon. Logic nằm ở utils/farmLogic.js, số liệu ở data/farmData.js.
 const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder,
 } = require('discord.js');
 const { getUser } = require('../utils/db');
-const farm = require('../utils/farm');
-const F = require('../data/farm');
+const farm = require('../utils/farmLogic');
+const F = require('../data/farmData');
 const { eira, num } = require('../utils/format');
 
 // ---------- định dạng ----------

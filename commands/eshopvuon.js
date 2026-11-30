@@ -2,8 +2,8 @@
 // Hạt giống mua trong chính lệnh evuon (menu chọn hạt).
 const { EmbedBuilder } = require('discord.js');
 const { getUser } = require('../utils/db');
-const farm = require('../utils/farm');
-const F = require('../data/farm');
+const farm = require('../utils/farmLogic');
+const F = require('../data/farmData');
 const { eira, num } = require('../utils/format');
 
 module.exports = {

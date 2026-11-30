@@ -1,8 +1,8 @@
-// utils/farm.js: toàn bộ logic vườn (evuon): trồng, tưới, bón phân, thuốc, thu hoạch, mua hạt, mở ô.
+// utils/farmLogic.js: toàn bộ logic vườn (evuon): trồng, tưới, bón phân, thuốc, thu hoạch, mua hạt, mở ô.
 // Mọi hàm chạy đồng bộ (SQLite) và nhận `now` để dễ kiểm thử. Hàm trả về object { ok, reason?, ... }, không tự viết chữ.
 // Bảng tạo tự động khi nạp file, không đụng vào bảng cũ.
 const { raw, getUser } = require('./db');
-const F = require('../data/farm');
+const F = require('../data/farmData');
 
 raw.exec(`
 CREATE TABLE IF NOT EXISTS farm_profile (
