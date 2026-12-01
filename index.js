@@ -1,21 +1,28 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Client, Collection, Events, GatewayIntentBits } = require('discord.js');
-const { restoreDatabase, startBackups } = require('./backup');
+const { loadSecrets } = require('./secrets');
 
-// Đọc cấu hình: biến môi trường (host) ưu tiên, config.json (máy bạn) dự phòng
+// config.json chỉ là dự phòng khi chạy trên máy bạn; bí mật thật nằm trên Doppler (xem secrets.js)
 let fileCfg = {};
 try { fileCfg = require('./config.json'); } catch {}
 
-const TOKEN = process.env.TOKEN || fileCfg.token;
-const PREFIX = process.env.PREFIX || fileCfg.prefix || 'e';
-
-if (!TOKEN) {
-    console.error('Thiếu token: đặt biến môi trường TOKEN hoặc điền config.json');
-    process.exit(1);
-}
-
 async function main() {
+    // 0. Nạp bí mật từ Doppler vào process.env (nếu có DOPPLER_TOKEN). PHẢI làm đầu tiên, trước mọi thứ đọc process.env
+    //    (token, khóa sao lưu Drive, OWNER_ID...). Vì vậy token / prefix được đọc ở đây chứ không đọc ngoài hàm main.
+    await loadSecrets();
+
+    // Đọc cấu hình: biến môi trường (Doppler / host) ưu tiên, config.json (máy bạn) dự phòng
+    const TOKEN = process.env.TOKEN || fileCfg.token;
+    const PREFIX = process.env.PREFIX || fileCfg.prefix || 'e';
+    if (!TOKEN) {
+        console.error('Thiếu token: đặt TOKEN trên Doppler (kèm biến môi trường DOPPLER_TOKEN), hoặc biến môi trường TOKEN, hoặc điền config.json');
+        process.exit(1);
+    }
+
+    // backup.js chỉ được nạp SAU khi đã có bí mật, phòng khi nó đọc process.env ngay lúc được require
+    const { restoreDatabase, startBackups } = require('./backup');
+
     // 1. Khôi phục database từ Drive nếu chưa có file. PHẢI làm trước khi nạp lệnh, vì utils/db.js mở database ngay khi được require.
     await restoreDatabase();
 
