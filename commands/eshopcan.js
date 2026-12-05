@@ -30,27 +30,5 @@ module.exports = {
                 ].join('\n'));
             return msg.reply({ embeds: [embed] });
         }
-
-        const fam = findFamily(args[0]);
-        if (!fam) return msg.reply('Không có loại này. Dùng số 1-4 hoặc tên: `day`, `luoi`, `than`, `phukien`.');
-
-        const u = getUser(id);
-        let qty;
-        const q = (args[1] || '1').toLowerCase();
-        if (q === 'max') qty = Math.floor(u.eira / TIER1_PRICE);
-        else if (/^\d+$/.test(q)) qty = Number(q);
-        else return msg.reply('Số lượng không hợp lệ. VD: `eshopcan 1 500` hoặc `eshopcan 1 max`.');
-
-        if (qty <= 0) return msg.reply(`Bạn chưa đủ Eira để mua (mỗi món ${eira(TIER1_PRICE)}).`);
-
-        const r = buyMaterial(id, fam.key, qty);
-        if (!r.ok) {
-            if (r.reason === 'money') return msg.reply(`Cần ${eira(r.cost)} để mua, bạn chưa đủ.`);
-            return msg.reply('Không mua được, thử lại nhé.');
-        }
-        return msg.reply(
-            `🛒 Đã mua **${num(qty)}** ${MAT[fam.key][0]} ${matName(fam.key, 1)}, trả ${eira(r.cost)}.\n` +
-            'Dùng `eghep` để ghép lên bậc cao.',
-        );
     },
 };
