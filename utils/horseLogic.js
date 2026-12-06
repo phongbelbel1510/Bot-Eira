@@ -1,15 +1,16 @@
 // utils/horseLogic.js: đua ngựa 4 con (không đụng database, không đụng Discord).
-// Mỗi con có tỉ lệ thắng riêng và hệ số trả riêng (con thắng nhiều thì trả ít, con thắng ít thì trả nhiều). Đặt cược vào một con:
-// con đó về nhất thì nhận hệ số x (x = tổng tiền nhận về trên 1 Eira cược, đã gồm cược), không thì mất cược.
-//   Xích Thố 40% x2,3 · Bạch Long 30% x3,1 · Hắc Phong 20% x4,6 · Kim Lân 10% x9,3  -> tỉ lệ hoàn vốn 92-93% mỗi con.
+// 4 con có tỉ lệ thắng gần như bằng nhau, chỉ chênh nhẹ, và hệ số trả cũng chênh nhẹ theo (con thắng ít hơn một chút thì trả cao hơn một chút).
+// Đặt cược vào một con: con đó về nhất thì nhận hệ số x (x = tổng tiền nhận về trên 1 Eira cược, đã gồm cược), không thì mất cược.
+//   Xích Thố 28% x3,3 · Bạch Long 26% x3,6 · Hắc Phong 24% x3,9 · Kim Lân 22% x4,2  -> tỉ lệ hoàn vốn 92,4-93,6% mỗi con.
+// Muốn các con HOÀN TOÀN như nhau: đặt weight = 25 và mult = 3.7 cho cả 4 con (hoàn vốn 92,5%).
 // Thứ hạng cả 4 con và quỹ đạo chạy được quyết định trước, rồi mới chạy hiệu ứng đua.
 const crypto = require('node:crypto');
 
 const HORSES = [
-    { n: 1, name: 'Xích Thố', emoji: '🔴', weight: 40, mult: 2.3 },
-    { n: 2, name: 'Bạch Long', emoji: '⚪', weight: 30, mult: 3.1 },
-    { n: 3, name: 'Hắc Phong', emoji: '⚫', weight: 20, mult: 4.6 },
-    { n: 4, name: 'Kim Lân', emoji: '🟡', weight: 10, mult: 9.3 },
+    { n: 1, name: 'Xích Thố', emoji: '🔴', weight: 28, mult: 3.3 },
+    { n: 2, name: 'Bạch Long', emoji: '⚪', weight: 26, mult: 3.6 },
+    { n: 3, name: 'Hắc Phong', emoji: '⚫', weight: 24, mult: 3.9 },
+    { n: 4, name: 'Kim Lân', emoji: '🟡', weight: 22, mult: 4.2 },
 ];
 const TOTAL_WEIGHT = HORSES.reduce((s, h) => s + h.weight, 0);   // 100
 

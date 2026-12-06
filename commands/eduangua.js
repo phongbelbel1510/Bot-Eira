@@ -5,7 +5,7 @@
 //   2) CHƠI RIÊNG (lệnh nhanh, không ai khác chơi cùng): `edua 5000 2` (cược 5.000 vào ngựa 2), hoặc `edua 5000` rồi chọn ngựa bằng nút.
 //      Cũng nhận 5k, 1.5m, half, all, và thứ tự ngược `edua 2 5000`.
 //   edua help -> xem luật và bảng tỉ lệ
-// Mỗi con có tỉ lệ thắng và hệ số trả riêng (con thắng nhiều trả ít, con thắng ít trả nhiều). Đặt đúng con về nhất thì ăn.
+// 4 con có tỉ lệ thắng gần như bằng nhau (chênh nhẹ) và hệ số trả cũng chênh nhẹ. Đặt đúng con về nhất thì ăn.
 // Ván riêng: kết quả và tiền được tính ngay lúc xuất phát (rồi mới chạy hiệu ứng).
 // Bàn chung: tiền cược bị trừ ngay khi đặt, kết quả và tiền được chốt ngay khi hết giờ cược (trước khi chạy hiệu ứng). Nếu bot tắt khi bàn
 // còn đang mở, lần khởi động sau sẽ hoàn lại tiền cược (bảng horse_pending).
@@ -138,8 +138,8 @@ function helpEmbed() {
             '**4 con ngựa:**',
             lineup(),
             '',
-            'Đặt đúng con về nhất thì nhận tiền cược nhân hệ số, đặt sai thì mất cược. Con khỏe thì dễ thắng nhưng trả ít, con yếu khó thắng nhưng trả cao.',
-            'Tỉ lệ hoàn vốn mỗi con khoảng 92–93%.',
+            'Đặt đúng con về nhất thì nhận tiền cược nhân hệ số, đặt sai thì mất cược. 4 con có sức gần như nhau: con thắng ít hơn một chút thì trả cao hơn một chút.',
+            'Tỉ lệ hoàn vốn mỗi con khoảng 93%.',
         ].join('\n'));
 }
 
