@@ -192,11 +192,28 @@ async function renderBase({ name, avatarUrl, profile: p }) {
     const bankW = money(ctx, p.bank, ROW_RIGHT, 374, { size: 42, unitSize: 24, color: p.bankOn ? '#fff' : '#8d96a8', unitColor: p.bankOn ? '#8fd3ff' : '#7d8799', maxNumWidth: 260 });
     const bankMax = ROW_RIGHT - bankW - ROW_LEFT - 20;
     text(ctx, 'NGÂN HÀNG BẢO MẬT', ROW_LEFT, 353, { size: 24, weight: 'bold', color: '#f6e7c3', maxWidth: bankMax, minSize: 14 });
-    text(ctx, p.bankOn ? 'Tiền gửi an toàn, không bị cướp' : 'Sắp ra mắt', ROW_LEFT, 383, { size: 18, color: '#b3bccd', maxWidth: bankMax, minSize: 12 });
+    const bankCap = p.bankCap ?? 0;
+    const bankPct = bankCap ? Math.floor((p.bank / bankCap) * 100) : 0;
+    text(ctx, p.bankOn ? `Sức chứa: ${fmt(p.bank)} / ${fmt(bankCap)} (${bankPct}%)` : 'Sắp ra mắt', ROW_LEFT, 383, { size: 18, color: '#b3bccd', maxWidth: bankMax, minSize: 12 });
+
+    // thanh sức chứa của két sắt (thanh mảnh x 774-1480, y 420-460): tô theo tỉ lệ đã gửi
+    if (p.bankOn && bankCap > 0 && p.bank > 0) {
+        const ratio = Math.max(0, Math.min(1, p.bank / bankCap));
+        const bx = 778, by = 424, bw = 698, bh = 32;
+        ctx.save();
+        rr(ctx, bx, by, bw, bh, 14);
+        ctx.clip();
+        const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+        g.addColorStop(0, 'rgba(74,163,255,0.55)');
+        g.addColorStop(1, 'rgba(111,214,255,0.55)');
+        ctx.fillStyle = g;
+        ctx.fillRect(bx, by, Math.max(14, bw * ratio), bh);
+        ctx.restore();
+    }
 
     // dòng chú thích trong thanh mảnh
     text(ctx, p.bankOn ? 'Tiền trong ví có thể bị cướp • Tiền trong ngân hàng thì được bảo vệ' : 'Ngân hàng sắp ra mắt • Tiền gửi ở đó sẽ không bị cướp',
-        1127, 446, { size: 17, color: '#9aa4b8', align: 'center', maxWidth: 660, minSize: 12 });
+        1127, 446, { size: 17, weight: p.bankOn ? 'bold' : '', color: p.bankOn ? '#e3eaf8' : '#9aa4b8', align: 'center', maxWidth: 660, minSize: 12 });
 
     // tổng tài sản (ô vàng): chừa chỗ bên phải cho cây cỏ trang trí của khung
     const nwRight = 1395;

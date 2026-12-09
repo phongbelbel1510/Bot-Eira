@@ -4,12 +4,13 @@ const { raw, getUser, getMats } = require('./db');
 const { sortedBag } = require('./bag');
 const { checkReq } = require('./crafting');
 const { requirement, eiraCost } = require('../data/upgrades');
+const { getBank } = require('./bank');
 const rods = require('../data/rods');
 
 // Công tắc tính năng. Làm xong tính năng nào thì bật true và nối dữ liệu thật vào getProfile bên dưới.
-//   bank: ngân hàng (tiền gửi không bị cướp). Chưa có thì thẻ hiện "Sắp ra mắt".
+//   bank: két sắt / ngân hàng (tiền gửi không bị trộm), lệnh ebank và erut. Đã làm xong nên bật true.
 //   daily: nhiệm vụ / điểm danh hàng ngày. Chưa có thì ô thứ 3 hiện "Sắp ra mắt".
-const FEATURES = { bank: false, daily: false };
+const FEATURES = { bank: true, daily: false };
 
 const hasUser = (id) => !!raw.prepare('SELECT 1 FROM users WHERE id = ?').get(id);
 
@@ -18,11 +19,12 @@ const fmtN = (n) => Math.round(n).toLocaleString('vi-VN');
 function getProfile(id) {
     const u = getUser(id);
     const wallet = u.eira;          // tiền trong ví: sau này có thể bị cướp
-    const bank = 0;                 // tiền trong ngân hàng: không bị cướp (chưa có, nối vào đây khi làm)
+    const bankInfo = getBank(id);   // két sắt: tiền trong đó không bị trộm / cướp
+    const bank = bankInfo.balance;
     const level = u.rod_level;
 
-    // hạng giàu: so theo tổng tài sản (hiện là ví + ngân hàng)
-    const richer = raw.prepare('SELECT COUNT(*) AS c FROM users WHERE eira > ?').get(wallet).c;
+    // hạng giàu: so theo tổng tài sản (ví + két sắt)
+    const richer = raw.prepare('SELECT COUNT(*) AS c FROM users u LEFT JOIN bank_accounts b ON b.user_id = u.id WHERE u.eira + COALESCE(b.balance, 0) > ?').get(wallet + bank).c;
     const total = raw.prepare('SELECT COUNT(*) AS c FROM users').get().c;
     const fishTotal = raw.prepare('SELECT COALESCE(SUM(n), 0) AS n FROM rarity_counts WHERE user_id = ?').get(id).n;
 
@@ -42,7 +44,7 @@ function getProfile(id) {
 
     return {
         id,
-        wallet, bank, bankOn: FEATURES.bank,
+        wallet, bank, bankCap: bankInfo.capacity, bankOn: FEATURES.bank,
         netWorth: wallet + bank,
         rank: richer + 1, total,
         joined: u.created_at,
