@@ -1,6 +1,6 @@
 // utils/rob.js: cơ chế ăn cướp (lệnh ecuop). Chỉ cướp được tiền trong VÍ; tiền trong két sắt (utils/bank.js) không bao giờ bị đụng tới.
 // Mỗi lần ra tay (cách nhau COOLDOWN_MS) có 2 kết cục:
-//   40% THÀNH CÔNG: cướp ngẫu nhiên từ 1 Eira đến LOOT_MAX_PCT% số tiền trong ví nạn nhân.
+//   40% THÀNH CÔNG: cướp ngẫu nhiên LOOT_MIN_PCT% - LOOT_MAX_PCT% số tiền trong ví nạn nhân.
 //   60% BỊ BẮT:     đền cho nạn nhân FINE_RATIO số tiền định cướp (tối đa bằng số tiền trong ví kẻ cướp).
 //                   Không đủ tiền đền thì bị giam, chờ thêm JAIL_MS.
 // Tiền chỉ chuyển qua lại giữa hai người. Mọi thứ chạy trong một giao dịch.
@@ -10,9 +10,10 @@ const { raw, getUser } = require('./db');
 
 const cfg = {
     COOLDOWN_MS: 60 * 60 * 1000,        // kẻ cướp nghỉ giữa các lần ra tay
-    JAIL_MS: 2 * 60 * 60 * 1000,        // không đủ tiền đền: chờ thêm chừng này
+    JAIL_MS: 2 * 60 * 60 * 1000,        // không đủ tiền đền: chờ thêm chừng này (0 = tắt)
     SAME_TARGET_MS: 60 * 60 * 1000,     // không nhắm lại cùng một người trong chừng này
     MIN_VICTIM: 100,                    // ví nạn nhân phải có ít nhất chừng này
+    LOOT_MIN_PCT: 1,                    // cướp ít nhất 1% ví nạn nhân
     LOOT_MAX_PCT: 40,                   // cướp tối đa 40% ví nạn nhân
     FINE_RATIO: 0.5,                    // bị bắt: đền 50% số tiền định cướp
     W_SUCCESS: 40,                      // % thành công, còn lại bị bắt
@@ -62,8 +63,9 @@ function attempt(robberId, victimId, now = Date.now(), rng = (n) => crypto.rando
         if (V < cfg.MIN_VICTIM) return stop({ reason: 'victim_poor' });
 
         const outcome = pickOutcome(rng(100));
-        const maxLoot = Math.max(1, Math.floor((V * cfg.LOOT_MAX_PCT) / 100));
-        const intended = 1 + rng(maxLoot);   // ngẫu nhiên 1..maxLoot
+        const minLoot = Math.max(1, Math.floor((V * cfg.LOOT_MIN_PCT) / 100));
+        const maxLoot = Math.max(minLoot, Math.floor((V * cfg.LOOT_MAX_PCT) / 100));
+        const intended = minLoot + rng(maxLoot - minLoot + 1);
 
         let amount = 0;
         let jailed = false;

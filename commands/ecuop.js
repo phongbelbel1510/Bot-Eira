@@ -19,7 +19,7 @@ function helpEmbed(id) {
         .setDescription([
             '**Cách dùng:** `ecuop @người` (hoặc `erob @người`)',
             '',
-            `Mỗi lần ra tay có ${c.W_SUCCESS}% **thành công** (cướp ngẫu nhiên, tối đa ${c.LOOT_MAX_PCT}% số tiền trong ví), ` +
+            `Mỗi lần ra tay có ${c.W_SUCCESS}% **thành công** (cướp ngẫu nhiên ${c.LOOT_MIN_PCT}–${c.LOOT_MAX_PCT}% số tiền trong ví), ` +
                 `${100 - c.W_SUCCESS}% **bị bắt** (đền cho nạn nhân ${Math.round(c.FINE_RATIO * 100)}% số tiền định cướp).`,
             '',
             '🏦 Chỉ cướp được tiền trong **ví**. Tiền gửi trong **két sắt** (`ebank`) thì không ai đụng tới được.',
