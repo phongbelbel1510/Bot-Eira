@@ -72,8 +72,9 @@ async function main() {
     process.on('unhandledRejection', (err) => console.error('unhandledRejection:', err));
     process.on('uncaughtException', (err) => console.error('uncaughtException:', err));
 
-    // 3. Bật sao lưu định kỳ, rồi đăng nhập
+    // 3. Bật sao lưu định kỳ và bộ quét khởi nghiệp (chia cổ tức / đóng băng / phá sản đúng hạn), rồi đăng nhập
     startBackups();
+    require('./utils/startup').startSweeper();
     await client.login(TOKEN);
 }
 
