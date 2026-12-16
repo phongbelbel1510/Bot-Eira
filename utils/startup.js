@@ -59,6 +59,15 @@ const cfg = {
     FREEZE_RATIO: 0.5,            // giá trị sổ sách dưới 50% vốn gốc thì đóng băng
     RESUME_RATIO: 0.6,            // chủ bơm thêm vốn cho đạt 60% thì chạy lại
     GRACE_MS: 72 * HOUR,          // đóng băng quá 72 giờ mà chưa cứu được thì phá sản
+
+    // --- Chợ cổ phần (người chơi mua bán lại với nhau) ---
+    MARKET_MIN_ROD: 10,           // cấp cần câu tối thiểu để mua bán trên chợ (chặn tài khoản phụ mới tạo)
+    MARKET_FEE_PCT: 3,            // phí 3% do người bán trả, bị đốt
+    LOCK_MS: 24 * HOUR,           // cổ phần mới mua trên chợ bị khóa 24 giờ (chặn mua sát giờ chia cổ tức rồi bán ngay)
+    DAY_BAND_PCT: 10,             // giá mỗi ngày chỉ được lệch ±10% so với giá tham chiếu (giá chốt hôm trước)
+    ANCHOR_LO_PCT: 70,            // và luôn nằm trong 70%..130% giá neo (giá trị sổ sách mỗi cổ phần): chặn chuyển tiền bằng giá ảo
+    ANCHOR_HI_PCT: 130,
+    MAX_LISTINGS: 5,              // mỗi người tối đa 5 tin rao cùng lúc
 };
 
 const LIVE = ['funding', 'active', 'frozen'];
@@ -88,7 +97,10 @@ CREATE TABLE IF NOT EXISTS startups (
     paid        INTEGER NOT NULL DEFAULT 0,
     sold_units  INTEGER NOT NULL DEFAULT 0,
     burned      INTEGER NOT NULL DEFAULT 0,
-    closed_at   INTEGER NOT NULL DEFAULT 0
+    closed_at   INTEGER NOT NULL DEFAULT 0,
+    mkt_price   INTEGER NOT NULL DEFAULT 0,
+    ref_price   INTEGER NOT NULL DEFAULT 0,
+    ref_at      INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS startup_stakes (
     startup_id INTEGER NOT NULL,
@@ -104,7 +116,31 @@ CREATE TABLE IF NOT EXISTS startup_notice (
 );
 CREATE INDEX IF NOT EXISTS idx_startup_notice_user ON startup_notice (user_id, id);
 CREATE INDEX IF NOT EXISTS idx_startup_status ON startups (status);
+CREATE TABLE IF NOT EXISTS startup_listings (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    startup_id INTEGER NOT NULL,
+    seller_id  TEXT NOT NULL,
+    shares     INTEGER NOT NULL,
+    price      INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_startup_listings ON startup_listings (startup_id, price, id);
+CREATE TABLE IF NOT EXISTS startup_lots (
+    startup_id INTEGER NOT NULL,
+    user_id    TEXT NOT NULL,
+    shares     INTEGER NOT NULL,
+    unlock_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_startup_lots ON startup_lots (startup_id, user_id);
 `);
+
+// Database cũ (đã chạy bản trước khi có chợ): thêm cột còn thiếu, không đụng dữ liệu
+{
+    const have = raw.prepare('PRAGMA table_info(startups)').all().map((c) => c.name);
+    for (const col of ['mkt_price', 'ref_price', 'ref_at']) {
+        if (!have.includes(col)) raw.exec(`ALTER TABLE startups ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+    }
+}
 
 // ---------- tiện ích ----------
 function withTx(fn) {
@@ -120,10 +156,10 @@ const qAddStake = raw.prepare(`INSERT INTO startup_stakes (startup_id, user_id, 
 const qNotice = raw.prepare('INSERT INTO startup_notice (user_id, text, created_at) VALUES (?, ?, ?)');
 const qSave = raw.prepare(`UPDATE startups SET status = ?, sold_shares = ?, vault = ?, stock = ?, price = ?, capital = ?,
     started_at = ?, ends_at = ?, last_tick = ?, last_payout = ?, frozen_at = ?, earned = ?, paid = ?, sold_units = ?,
-    burned = ?, closed_at = ? WHERE id = ?`);
+    burned = ?, closed_at = ?, mkt_price = ?, ref_price = ?, ref_at = ? WHERE id = ?`);
 
 const save = (s) => qSave.run(s.status, s.sold_shares, s.vault, s.stock, s.price, s.capital, s.started_at, s.ends_at,
-    s.last_tick, s.last_payout, s.frozen_at, s.earned, s.paid, s.sold_units, s.burned, s.closed_at, s.id);
+    s.last_tick, s.last_payout, s.frozen_at, s.earned, s.paid, s.sold_units, s.burned, s.closed_at, s.mkt_price, s.ref_price, s.ref_at, s.id);
 
 const holders = (id) => qHolders.all(id);
 const stakeOf = (id, uid) => qStake.get(id, uid)?.shares ?? 0;
@@ -201,6 +237,8 @@ function liquidate(s, now, status) {
     s.stock = 0;
     s.status = status;
     s.closed_at = now;
+    raw.prepare('DELETE FROM startup_listings WHERE startup_id = ?').run(s.id);
+    raw.prepare('DELETE FROM startup_lots WHERE startup_id = ?').run(s.id);
 }
 
 function launch(s, now) {
@@ -210,6 +248,8 @@ function launch(s, now) {
     s.last_tick = now;
     s.last_payout = now;
     s.capital = s.goal;
+    s.mkt_price = s.ref_price = Math.max(1, Math.round(sharePrice(s)));
+    s.ref_at = now;
     notifyAll(s, `🎉 Dự án **${s.name}** (#${s.id}) đã đủ vốn **${num(s.goal)}** Eira và bắt đầu hoạt động!`, now);
 }
 
@@ -275,6 +315,7 @@ function advance(s, now) {
         if (s.status === 'active' && now >= s.ends_at) liquidate(s, now, 'closed');
     }
     if (s.status === 'frozen' && (now >= s.frozen_at + cfg.GRACE_MS || now >= s.ends_at)) liquidate(s, now, 'bankrupt');
+    rollMarket(s, now);
 }
 
 // Nạp dự án, tua đến now, trả về { s, done(res) }: done lưu s rồi trả res
@@ -426,6 +467,153 @@ function topUp(ownerId, id, amount, now = Date.now()) {
     });
 }
 
+// ================= CHỢ CỔ PHẦN =================
+// Người chơi rao bán cổ phần cho nhau. Chỉ chuyển tiền giữa hai ví + phí bị đốt, nên bảng cân đối vẫn khớp tuyệt đối.
+//   Giá neo        = giá trị sổ sách / số cổ phần (cập nhật theo sức khỏe dự án).
+//   Giá tham chiếu = giá giao dịch chốt cuối ngày hôm trước. Mỗi ngày giá chỉ lệch ±DAY_BAND_PCT so với nó
+//                    và luôn nằm trong ANCHOR_LO_PCT..ANCHOR_HI_PCT của giá neo (xung đột thì giá neo thắng).
+//   Chủ dự án không được bán cổ phần (khóa tới khi kết thúc). Cổ phần mới mua bị khóa LOCK_MS.
+const anchorPrice = (s) => Math.max(1, Math.floor(bookValue(s) / cfg.SHARES));
+
+function priceBand(s) {
+    const anchor = anchorPrice(s);
+    const ref = s.ref_price || anchor;
+    let lo = Math.max(Math.ceil((ref * (100 - cfg.DAY_BAND_PCT)) / 100), Math.ceil((anchor * cfg.ANCHOR_LO_PCT) / 100));
+    let hi = Math.min(Math.floor((ref * (100 + cfg.DAY_BAND_PCT)) / 100), Math.floor((anchor * cfg.ANCHOR_HI_PCT) / 100));
+    if (lo > hi) {   // giá tham chiếu lệch quá xa giá trị thật: giá neo quyết định
+        lo = Math.ceil((anchor * cfg.ANCHOR_LO_PCT) / 100);
+        hi = Math.floor((anchor * cfg.ANCHOR_HI_PCT) / 100);
+    }
+    lo = Math.max(1, lo);
+    return { lo, hi: Math.max(lo, hi), anchor, ref };
+}
+
+// Mỗi ngày chốt giá thị trường làm giá tham chiếu mới. Dự án cũ chưa có giá thì lấy giá neo.
+function rollMarket(s, now) {
+    if (s.status !== 'active' && s.status !== 'frozen') return;
+    if (!s.mkt_price) { s.mkt_price = s.ref_price = anchorPrice(s); s.ref_at = now; return; }
+    if (now - s.ref_at >= DAY) { s.ref_price = s.mkt_price; s.ref_at = now; }
+}
+
+const lockedOf = (id, uid, now) => raw.prepare('SELECT COALESCE(SUM(shares), 0) AS c FROM startup_lots WHERE startup_id = ? AND user_id = ? AND unlock_at > ?').get(id, uid, now).c;
+const listedOf = (id, uid) => raw.prepare('SELECT COALESCE(SUM(shares), 0) AS c FROM startup_listings WHERE startup_id = ? AND seller_id = ?').get(id, uid).c;
+const levelOk = (uid) => getUser(uid).rod_level >= cfg.MARKET_MIN_ROD;
+
+// Mua n cổ phần từ các tin rao rẻ nhất trong khung giá hợp lệ. Mua trọn n hoặc không mua gì.
+//   maxPrice: giá tối đa chấp nhận cho mỗi cổ phần (tin rao đắt hơn bị bỏ qua)
+//   dryRun: chỉ báo giá, không ghi gì
+function marketBuy(userId, id, n, { maxPrice = Infinity, dryRun = false } = {}, now = Date.now()) {
+    return withTx(() => {
+        const o = open(id, now);
+        if (!o) return { ok: false, reason: 'none' };
+        const { s, done } = o;
+        if (s.status !== 'active' && s.status !== 'frozen') return done({ ok: false, reason: 'notmarket', status: s.status });
+        if (!levelOk(userId)) return done({ ok: false, reason: 'level', need: cfg.MARKET_MIN_ROD });
+        if (!Number.isInteger(n) || n < 1) return done({ ok: false, reason: 'qty' });
+        const have = stakeOf(id, userId);
+        const cap = userId === s.owner_id ? ownerShareRange()[1] : investorCap();
+        if (have + n > cap) return done({ ok: false, reason: 'cap', cap, have });
+
+        const band = priceBand(s);
+        const rows = raw.prepare(`SELECT id, seller_id, shares, price FROM startup_listings
+            WHERE startup_id = ? AND seller_id != ? AND price BETWEEN ? AND ? AND price <= ? ORDER BY price ASC, id ASC`)
+            .all(id, userId, band.lo, band.hi, Math.min(maxPrice, band.hi));
+        const fills = [];
+        let left = n;
+        for (const l of rows) {
+            if (left <= 0) break;
+            const qty = Math.min(l.shares, left, stakeOf(id, l.seller_id));
+            if (qty <= 0) continue;
+            fills.push({ listing: l.id, seller: l.seller_id, qty, price: l.price });
+            left -= qty;
+        }
+        if (left > 0) return done({ ok: false, reason: 'depth', available: n - left, band });
+
+        const total = fills.reduce((a, f) => a + f.qty * f.price, 0);
+        const info = { ok: true, n, total, avg: total / n, worst: fills[fills.length - 1].price, fills, band, anchor: band.anchor };
+        if (dryRun) return done({ ...info, dry: true });
+        if (!spend(userId, total)) return done({ ok: false, reason: 'money', cost: total });
+
+        let fees = 0;
+        for (const f of fills) {
+            const gross = f.qty * f.price;
+            const fee = Math.floor((gross * cfg.MARKET_FEE_PCT) / 100);
+            fees += fee;
+            addEira(f.seller, gross - fee);
+            raw.prepare('UPDATE startup_stakes SET shares = shares - ? WHERE startup_id = ? AND user_id = ?').run(f.qty, id, f.seller);
+            const left2 = raw.prepare('SELECT shares FROM startup_listings WHERE id = ?').get(f.listing).shares - f.qty;
+            if (left2 > 0) raw.prepare('UPDATE startup_listings SET shares = ? WHERE id = ?').run(left2, f.listing);
+            else raw.prepare('DELETE FROM startup_listings WHERE id = ?').run(f.listing);
+            notify(f.seller, `📈 Bán được **${f.qty}** cổ phần **${s.name}** (#${s.id}) giá ${num(f.price)}/cổ phần, nhận **${num(gross - fee)}** Eira (đã trừ phí ${num(fee)}).`, now);
+        }
+        qAddStake.run(id, userId, n);
+        raw.prepare('INSERT INTO startup_lots (startup_id, user_id, shares, unlock_at) VALUES (?, ?, ?, ?)').run(id, userId, n, now + cfg.LOCK_MS);
+        s.burned += fees;
+        s.mkt_price = fills[fills.length - 1].price;
+        return done({ ...info, fees, have: have + n });
+    });
+}
+
+// Rao bán n cổ phần. price bỏ trống thì rao theo giá thị trường (kẹp vào khung giá hôm nay).
+function listShares(userId, id, n, price = null, now = Date.now()) {
+    return withTx(() => {
+        const o = open(id, now);
+        if (!o) return { ok: false, reason: 'none' };
+        const { s, done } = o;
+        if (s.status !== 'active' && s.status !== 'frozen') return done({ ok: false, reason: 'notmarket', status: s.status });
+        if (userId === s.owner_id) return done({ ok: false, reason: 'owner' });
+        if (!levelOk(userId)) return done({ ok: false, reason: 'level', need: cfg.MARKET_MIN_ROD });
+        if (!Number.isInteger(n) || n < 1) return done({ ok: false, reason: 'qty' });
+        const band = priceBand(s);
+        let p = price;
+        if (p == null) p = Math.min(band.hi, Math.max(band.lo, s.mkt_price || band.anchor));
+        else if (!Number.isInteger(p) || p < band.lo || p > band.hi) return done({ ok: false, reason: 'range', lo: band.lo, hi: band.hi });
+
+        const locked = lockedOf(id, userId, now), listed = listedOf(id, userId);
+        const available = stakeOf(id, userId) - locked - listed;
+        if (n > available) return done({ ok: false, reason: 'avail', available: Math.max(0, available), locked, listed });
+        const count = raw.prepare('SELECT COUNT(*) AS c FROM startup_listings WHERE seller_id = ?').get(userId).c;
+        if (count >= cfg.MAX_LISTINGS) return done({ ok: false, reason: 'toomany', max: cfg.MAX_LISTINGS });
+        raw.prepare('INSERT INTO startup_listings (startup_id, seller_id, shares, price, created_at) VALUES (?, ?, ?, ?, ?)').run(id, userId, n, p, now);
+        return done({ ok: true, n, price: p, band, s });
+    });
+}
+
+// Rút mọi tin rao của người này ở một dự án
+function cancelListings(userId, id) {
+    return withTx(() => {
+        const r = raw.prepare('DELETE FROM startup_listings WHERE startup_id = ? AND seller_id = ?').run(id, userId);
+        return { ok: r.changes > 0, count: Number(r.changes) };
+    });
+}
+
+function myListings(userId) {
+    return raw.prepare(`SELECT l.*, s.name FROM startup_listings l JOIN startups s ON s.id = l.startup_id WHERE l.seller_id = ? ORDER BY l.id`).all(userId);
+}
+
+// Bảng thị trường: giá, biến động ngày, giá neo, tin rao rẻ nhất, cổ phần của người xem, chỉ số chung
+function marketBoard(userId) {
+    const rows = raw.prepare(`SELECT * FROM startups WHERE status IN ${LIVE_SQL} ORDER BY (status = 'funding') ASC, id DESC LIMIT 15`).all();
+    const askQ = raw.prepare(`SELECT price, SUM(shares) AS shares FROM startup_listings WHERE startup_id = ? AND price BETWEEN ? AND ? GROUP BY price ORDER BY price ASC LIMIT 1`);
+    const out = [];
+    let idx = 0, idxN = 0;
+    for (const s of rows) {
+        const row = { s, mine: stakeOf(s.id, userId) };
+        if (s.status === 'active' || s.status === 'frozen') {
+            const band = priceBand(s);
+            row.price = s.mkt_price || band.anchor;
+            row.anchor = band.anchor;
+            row.band = band;
+            row.change = s.ref_price ? row.price / s.ref_price - 1 : 0;
+            row.ask = askQ.get(s.id, band.lo, band.hi) || null;
+            idx += row.price / (s.goal / cfg.SHARES);
+            idxN++;
+        }
+        out.push(row);
+    }
+    return { rows: out, index: idxN ? (idx / idxN) * 100 : null, listings: myListings(userId) };
+}
+
 // ---------- đọc dữ liệu ----------
 function getView(id, now = Date.now()) {
     return withTx(() => {
@@ -475,5 +663,6 @@ module.exports = {
     cfg, LIVE, HOUR, DAY,
     create, invest, cancel, buy, setPrice, topUp,
     getView, listLive, myStartups, takeNotices, sweep, startSweeper,
+    marketBuy, listShares, cancelListings, marketBoard, myListings, priceBand, anchorPrice,
     sharePrice, unitsPerHour, stockMax, upkeepPerHour, bookValue, health, priceRange, defaultPrice, ownerShareRange, investorCap, cleanName,
 };
