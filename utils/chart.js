@@ -242,14 +242,99 @@ function draw(ctx, d) {
     text(ctx, 'Lệnh mua đã ký quỹ tiền', bx + 16, 434, { size: 12, color: C.sub });
 }
 
+
+// ---------- chế độ DỰ ÁN DO BOT CHẠY (utils/botfunds.js): đường giá liền + tin tức, không có sổ lệnh ----------
+function drawFund(ctx, d) {
+    const f = d.fund, now = d.now, snaps = d.snaps;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+
+    const x0 = 78, x1 = 800, yT = 112, yB = 392;
+    const t0 = snaps.length ? snaps[0].at : now - 24 * 3600_000;
+    const span = Math.max(1, now - t0);
+    const sx = (t) => x0 + ((x1 - x0) * (Math.min(now, t) - t0)) / span;
+    const navs = snaps.map((x) => x.nav);
+    if (!navs.length) navs.push(d.price);
+    let lo = Math.min(...navs), hi = Math.max(...navs);
+    if (hi - lo < ((lo + hi) / 2) * 0.04) { const m = (lo + hi) / 2; lo = m * 0.98; hi = m * 1.02; }
+    const pad = (hi - lo) * 0.1;
+    const step = niceStep(hi - lo + 2 * pad);
+    const pMin = Math.floor((lo - pad) / step) * step, pMax = Math.ceil((hi + pad) / step) * step;
+    const sy = (p) => yB - ((yB - yT) * (p - pMin)) / (pMax - pMin);
+
+    const first = snaps.length ? snaps[0].nav : d.price;
+    const chg5 = first ? d.price / first - 1 : 0;
+    const chg24 = d.ref ? d.price / d.ref - 1 : 0;
+    const col = chg5 >= 0 ? C.up : C.down;
+
+    // tiêu đề
+    const title = `${f.emoji} ${f.name}`;
+    text(ctx, title, 24, 36, { size: 22, bold: true });
+    ctx.font = `bold 22px ${FONT}`;
+    const px = Math.min(24 + ctx.measureText(title).width + 24, 520);
+    text(ctx, fmt(d.price), px, 36, { size: 22, bold: true });
+    text(ctx, `${chg24 >= 0 ? '▲' : '▼'} ${pct(chg24)} trong 24 giờ`, px + 90, 36, { size: 15, color: chg24 > 0.0005 ? C.up : chg24 < -0.0005 ? C.down : C.sub });
+    text(ctx, `Dự án do bot chạy · rủi ro ${f.risk} · 5 ngày: ${chg5 >= 0 ? '▲' : '▼'} ${pct(chg5)}`, 24, 64, { size: 14, color: C.sub });
+
+    // chú giải
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(24, 90); ctx.lineTo(50, 90); ctx.stroke();
+    text(ctx, 'Giá cổ phần', 58, 95, { size: 13, color: C.sub });
+    marker(ctx, 190, 90, 1, 0.9); text(ctx, 'Tin tốt', 202, 95, { size: 13, color: C.sub });
+    marker(ctx, 290, 90, -1, 0.9); text(ctx, 'Tin xấu', 302, 95, { size: 13, color: C.sub });
+
+    // lưới và nhãn trục giá
+    ctx.lineWidth = 1;
+    for (let p = pMin; p <= pMax + 1e-6; p += step) {
+        ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(x0, sy(p)); ctx.lineTo(x1, sy(p)); ctx.stroke();
+        text(ctx, fmt(p), x0 - 10, sy(p) + 5, { size: 13, color: C.sub, align: 'right' });
+    }
+
+    // vùng tô nhạt dưới đường giá và đường giá
+    if (snaps.length > 1) {
+        ctx.beginPath();
+        snaps.forEach((a, i) => (i ? ctx.lineTo(sx(a.at), sy(a.nav)) : ctx.moveTo(sx(a.at), sy(a.nav))));
+        ctx.lineTo(sx(snaps[snaps.length - 1].at), yB); ctx.lineTo(sx(snaps[0].at), yB); ctx.closePath();
+        ctx.globalAlpha = 0.12; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.beginPath();
+        snaps.forEach((a, i) => (i ? ctx.lineTo(sx(a.at), sy(a.nav)) : ctx.moveTo(sx(a.at), sy(a.nav))));
+        ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    // mũi tên tin tức
+    const byAt = new Map(snaps.map((a) => [a.at, a.nav]));
+    for (const e of d.events) {
+        const v = byAt.get(e.at);
+        if (v != null) marker(ctx, sx(e.at), sy(v), e.up ? 1 : -1, 1.15);
+    }
+    // nhãn giá hiện tại
+    const py = Math.max(yT - 6, Math.min(yB + 6, sy(d.price)));
+    roundRect(ctx, x1 + 4, py - 11, 58, 22, 5); ctx.fillStyle = chg24 >= 0 ? '#1f8f4d' : '#d83a3d'; ctx.fill();
+    text(ctx, fmt(d.price), x1 + 33, py + 5, { size: 13, bold: true, color: '#fff', align: 'center' });
+
+    // trục thời gian
+    ctx.strokeStyle = C.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, yB); ctx.lineTo(x1, yB); ctx.stroke();
+    const firstMid = Math.ceil((t0 + TZ_OFFSET) / 86400_000) * 86400_000 - TZ_OFFSET;
+    let lastX = -999;
+    for (let t = firstMid; t <= now; t += 86400_000) {
+        const x = sx(t);
+        if (x < x0 + 4 || x - lastX < 46) continue;
+        const dt = new Date(t + TZ_OFFSET);
+        text(ctx, `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`, x, yB + 24, { size: 12, color: C.sub, align: 'center' });
+        lastX = x;
+    }
+    // chân trang
+    text(ctx, `Cao nhất ${fmt(Math.max(...navs))} · thấp nhất ${fmt(Math.min(...navs))} · ${d.events.length} tin tức trong 5 ngày`, 24, 470, { size: 13, color: C.sub });
+    text(ctx, 'Giá chỉ phản ánh kết quả hoạt động của dự án, có thể tăng hoặc giảm.', 24, 494, { size: 12, color: C.axis });
+}
+
 // Trả về Buffer PNG. fresh = true bỏ qua ảnh lưu sẵn (dùng sau khi người dùng vừa đặt lệnh hoặc bấm Làm mới).
 function renderChart(d, { fresh = false } = {}) {
     ensureFonts();
-    const id = d.s.id;
+    const id = d.fund ? `f:${d.fund.key}` : d.s.id;
     const hit = cache.get(id);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.buf;
     shared ||= createCanvas(W, H);
-    draw(shared.getContext('2d'), d);
+    (d.fund ? drawFund : draw)(shared.getContext('2d'), d);
     const buf = shared.toBuffer('image/png');
     cache.delete(id);
     cache.set(id, { at: Date.now(), buf });
