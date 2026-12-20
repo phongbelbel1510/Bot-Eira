@@ -18,28 +18,29 @@ const HISTORY_DAYS = 5;              // lịch sử giá giữ 5 ngày cho biể
 const BACKFILL_HOURS = HISTORY_DAYS * 24;   // lần đầu chạy, mô phỏng sẵn 5 ngày để biểu đồ không trống
 
 const FUNDS = [
-    { key: 'binhminh', name: 'Nông trại Bình Minh', emoji: '🌾', risk: 'thấp', alias: ['binhminh', 'nongtrai', 'nong', '1'],
+    { key: 'binhminh', name: 'Nông trại Bình Minh', emoji: '🌾', risk: 'thấp', alias: ['b1'],
       mu: 0.20, sigma: 1.0, pJump: 0.003,
       desc: 'Trang trại lúa và rau do bot quản lý, kết quả ổn định.',
       good: ['Thời tiết thuận lợi, vụ mùa bội thu', 'Bình Minh ký được hợp đồng thu mua dài hạn', 'Giá nông sản trong khu vực tăng'],
       bad: ['Sâu bệnh làm hỏng một phần vụ mùa', 'Mưa lớn kéo dài làm chậm thu hoạch', 'Giá phân bón tăng mạnh'] },
-    { key: 'haiau', name: 'Đội tàu Hải Âu', emoji: '🐟', risk: 'vừa', alias: ['haiau', 'doitau', 'tau', '2'],
+    { key: 'haiau', name: 'Đội tàu Hải Âu', emoji: '🐟', risk: 'vừa', alias: ['b2'],
       mu: 0.30, sigma: 2.0, pJump: 0.004,
       desc: 'Đội tàu đánh bắt xa bờ do bot điều hành, phụ thuộc vào biển và thời tiết.',
       good: ['Đội tàu gặp luồng cá lớn, đầy khoang', 'Hải Âu mở thêm tuyến bán hàng mới', 'Biển lặng, cả đội ra khơi trọn tuần'],
       bad: ['Bão làm cả đội phải vào bờ trú ẩn', 'Một tàu gặp sự cố máy, tốn tiền sửa chữa', 'Luồng cá di chuyển, sản lượng sụt giảm'] },
-    { key: 'daiphat', name: 'Xưởng gỗ Đại Phát', emoji: '🪵', risk: 'cao', alias: ['daiphat', 'xuonggo', 'go', '3'],
+    { key: 'daiphat', name: 'Xưởng gỗ Đại Phát', emoji: '🪵', risk: 'cao', alias: ['b3'],
       mu: 0.40, sigma: 3.5, pJump: 0.005,
       desc: 'Xưởng gỗ nhận đơn xây dựng lớn do bot vận hành, doanh thu theo từng hợp đồng.',
       good: ['Đại Phát trúng thầu một công trình lớn', 'Đơn hàng xuất khẩu đồ gỗ tăng đột biến', 'Giá gỗ thành phẩm tăng'],
       bad: ['Khách lớn hoãn thanh toán một hợp đồng', 'Lô gỗ nhập về bị ẩm mốc, phải loại bỏ', 'Đơn hàng xây dựng chững lại'] },
-    { key: 'kimcuong', name: 'Mỏ kim cương Thạch Anh', emoji: '💎', risk: 'rất cao', alias: ['kimcuong', 'thachanh', 'mo', '4'],
+    { key: 'kimcuong', name: 'Mỏ kim cương Thạch Anh', emoji: '💎', risk: 'rất cao', alias: ['b4'],
       mu: 0.45, sigma: 6.0, pJump: 0.006,
       desc: 'Dự án khai thác mỏ do bot điều hành, có thể lãi lớn hoặc lỗ nặng.',
       good: ['Phát hiện mạch quặng mới giàu trữ lượng', 'Giá đá quý trên thị trường tăng vọt', 'Mỏ vượt kế hoạch khai thác tháng'],
       bad: ['Sạt lở làm đình trệ khai thác', 'Mạch quặng cạn sớm hơn dự báo', 'Giá đá quý giảm mạnh'] },
 ];
 
+// Mã gọi nhanh: b1 đến b4 (số thuần túy dành cho dự án của người chơi). Tên người chơi đặt cho dự án không được trùng các mã / tên này (xem startup.create).
 const byKey = new Map(FUNDS.map((f) => [f.key, f]));
 function findFund(text, norm) {
     const k = norm(String(text ?? ''));

@@ -19,6 +19,7 @@
 // Mọi hàm công khai chạy đồng bộ trong MỘT giao dịch: lỗi giữa chừng thì không ghi gì.
 const { raw, getUser, spend, addEira } = require('./db');
 const M = require('../data/materials');
+const BF = require('../data/botfunds');
 const { num } = require('./format');
 
 const HOUR = 3600_000;
@@ -377,7 +378,8 @@ function create(ownerId, { name, goal, fam, ownerShares }, now = Date.now(), { d
         if (busy) return { ok: false, reason: 'busy', id: busy.id };
         const key = M.norm(clean);
         const dup = raw.prepare(`SELECT name FROM startups WHERE status IN ${LIVE_SQL}`).all().some((r) => M.norm(r.name) === key);
-        if (dup) return { ok: false, reason: 'dupname' };
+        const reserved = BF.FUNDS.some((f) => key === f.key || f.alias.includes(key) || M.norm(f.name) === key);   // không được mạo danh dự án do bot chạy
+        if (dup || reserved) return { ok: false, reason: 'dupname' };
 
         const price = goal / cfg.SHARES;
         const stake = ownerShares * price;
@@ -833,6 +835,11 @@ function myStartups(uid) {
     return { live, past };
 }
 
+// Dự án đang sống (gọi vốn / chạy / đóng băng) mà người này làm chủ, hoặc null. Mỗi người chỉ có một dự án một lúc.
+function ownerProject(uid) {
+    return raw.prepare(`SELECT id FROM startups WHERE owner_id = ? AND status IN ${LIVE_SQL}`).get(uid)?.id ?? null;
+}
+
 // Quét mọi dự án đang chạy (gọi định kỳ). Lỗi một dự án không chặn các dự án khác.
 function sweep(now = Date.now()) {
     raw.prepare('DELETE FROM startup_notice WHERE created_at < ?').run(now - 30 * DAY);   // dọn thông báo quá 30 ngày chưa ai đọc
@@ -859,7 +866,7 @@ function startSweeper() {
 module.exports = {
     cfg, LIVE, HOUR, DAY,
     create, invest, cancel, buy, setPrice, topUp,
-    getView, listLive, myStartups, takeNotices, sweep, startSweeper,
+    getView, listLive, myStartups, ownerProject, takeNotices, sweep, startSweeper,
     marketBuy, placeBid, listShares, cancelOrders, cancelListings: cancelOrders, marketBoard, myOrders, myListings: myOrders, chartData, priceBand, anchorPrice,
     sharePrice, unitsPerHour, stockMax, upkeepPerHour, bookValue, health, priceRange, defaultPrice, ownerShareRange, investorCap, cleanName,
 };

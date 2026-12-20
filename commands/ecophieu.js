@@ -1,38 +1,37 @@
-// commands/ecophieu.js: CỔ PHIẾU. Gõ `ecophieu` (hoặc `ecp`).
-//   ecp                       bảng thị trường (8 dự án mỗi trang, nút lật trang, menu chọn dự án)
-//   ecp <dự án>               màn hình một dự án: biểu đồ giá 5 ngày, sổ lệnh, nút Mua / Bán / Hủy lệnh
-//   ecp mua <dự án> <số> [giá]   giá bỏ trống: mua ngay từ tin rao rẻ nhất (có xác nhận)
-//                                có giá: khớp ngay phần mua được, phần còn lại nằm chờ và TIỀN BỊ GIỮ (ký quỹ)
-//   ecp ban <dự án> <số> [giá]   rao bán (khớp ngay với lệnh mua chờ nếu có), bỏ trống giá thì theo giá thị trường
-//   ecp huy <dự án>           rút mọi tin rao và lệnh mua chờ của bạn (lệnh mua được hoàn tiền)
-// <dự án> là số (3 hoặc #3) hoặc tên gõ không dấu, gõ tắt cũng được. Luật nằm ở utils/startup.js, ảnh vẽ ở utils/chart.js.
+// commands/ecophieu.js: CỔ PHIẾU, một lệnh duy nhất cho mọi việc mua bán. Gõ `ecophieu` (hoặc `ecp`).
+//   ecp                          bảng thị trường, hai mục chuyển bằng nút: Dự án người chơi / Dự án do bot chạy
+//   ecp <dự án>                  màn hình một dự án: biểu đồ giá, nút Mua / Bán (dự án người chơi có thêm sổ lệnh và Mua hàng)
+//   ecp mua <dự án> <số> [giá]   mua cổ phần (đang gọi vốn: góp vốn; dự án bot: mua thẳng với bot)
+//   ecp ban <dự án> [số] [giá]   bán cổ phần (dự án bot: bỏ trống số = bán hết)
+//   ecp huy <dự án>              rút tin rao và lệnh mua chờ của bạn ở dự án người chơi
+//   ecp hang <dự án> <số lượng>  mua nguyên liệu từ xưởng đang chạy (rẻ hơn cửa hàng của bot)
+// <dự án> là số (3 hoặc #3), mã b1 đến b4 của dự án bot, hoặc tên gõ không dấu / gõ tắt.
+// Lập và quản lý dự án CỦA BẠN (đổi giá, bơm vốn, hủy) ở lệnh `estartup`.
+// Luật dự án người chơi: utils/startup.js. Dự án bot: utils/botfunds.js, giao diện: utils/fundui.js. Ảnh vẽ: utils/chart.js.
 const {
-    ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ComponentType, EmbedBuilder, MessageFlags,
+    ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ComponentType, EmbedBuilder,
     ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const st = require('../utils/startup');
+const B = require('../utils/botfunds');
+const F = require('../utils/fundui');
 const M = require('../data/materials');
+const { MAT } = require('../emojis');
 const { eira, num } = require('../utils/format');
 const { renderChart } = require('../utils/chart');
 
 const COLOR = 0x2980b9;
-const EPH = MessageFlags.Ephemeral;
+const { EPH, pct, arrow, cut, parseField } = F;
 const PER_PAGE = 8;
 const SESSION_MS = 5 * 60_000;
 const HOURS = (ms) => Math.round(ms / st.HOUR);
-
-const pct = (x) => `${(Math.abs(x) * 100).toFixed(1).replace('.', ',')}%`;
-const arrow = (c) => (c > 0.0005 ? '▲' : c < -0.0005 ? '▼' : '▬');
 const parseCount = (t) => (/^\d+$/.test(String(t || '')) ? Number(t) : NaN);
-const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-// Ô nhập của hộp thoại: bỏ dấu chấm / phẩy / khoảng trắng ngăn cách hàng nghìn. Trống -> null, sai -> NaN
-function parseField(v) {
-    const t = String(v ?? '').replace(/[.,\s]/g, '');
-    if (!t) return null;
-    return /^\d+$/.test(t) ? Number(t) : NaN;
-}
+const cmpBot = (price) => {
+    const d = Math.round((1 - price / M.TIER1_PRICE) * 100);
+    return d > 0 ? `rẻ hơn bot ${d}%` : 'bằng giá bot';
+};
 
-// ---------- tìm dự án theo số hoặc tên ----------
+// ---------- tìm dự án theo số / mã / tên ----------
 function resolveProject(tokens) {
     if (!tokens.length) return { error: 'Thiếu dự án. Gõ `ecp` để xem danh sách.' };
     if (tokens.length === 1 && /^#?\d+$/.test(tokens[0])) return { id: Number(tokens[0].replace('#', '')) };
@@ -45,6 +44,13 @@ function resolveProject(tokens) {
     if (pool.length === 1) return { id: pool[0].id };
     if (!pool.length) return { error: 'Không tìm thấy dự án nào khớp tên đó. Gõ `ecp` để xem danh sách.' };
     return { error: `Có nhiều dự án khớp: ${pool.slice(0, 5).map((s) => `**#${s.id}** ${s.name}`).join(', ')}. Dùng số dự án cho chắc nhé.` };
+}
+// Dự án bot (b1..b4, hoặc tên) được thử trước; còn lại là dự án của người chơi
+function resolveTarget(tokens) {
+    const fund = tokens.length ? B.findFund(tokens.join('')) : null;
+    if (fund) return { kind: 'fund', key: fund.key };
+    const p = resolveProject(tokens);
+    return p.error ? p : { kind: 'project', id: p.id };
 }
 
 // args = [dự án..., số?, giá?]. Dạng `3 50 1100` hoặc `Tên Dự Án 50 1100` (lấy tối đa 2 số ở cuối)
@@ -78,7 +84,6 @@ function marketError(r) {
         default: return 'Không thực hiện được.';
     }
 }
-
 function bidText(r) {
     const out = [];
     if (r.filled) out.push(`✅ Mua được **${num(r.filled)}** cổ phần với ${eira(r.fillCost)} (trung bình ${num(Math.round(r.avg))}/cp). Cổ phần bị khóa ${HOURS(st.cfg.LOCK_MS)} giờ trước khi bán lại.`);
@@ -93,6 +98,18 @@ function askText(r) {
     if (r.s.status === 'frozen' && r.rest) out.push('🧊 Dự án đang đóng băng nên có thể khó tìm người mua.');
     return out.join('\n');
 }
+function goodsError(r) {
+    return {
+        none: 'Không có dự án này.',
+        notactive: 'Dự án này hiện không bán hàng (chưa chạy, đã đóng hoặc đang đóng băng).',
+        qty: 'Số lượng phải là số nguyên từ 1 trở lên.',
+        max: `Mỗi lần mua tối đa ${num(r.max)} món.`,
+        stock: `Xưởng chỉ còn **${num(r.stock)}** món trong kho.`,
+        money: `Bạn cần **${num(r.cost)}** Eira.`,
+    }[r.reason] || 'Không mua được.';
+}
+const goodsText = (r) => `🛒 Mua **${num(r.qty)}** ${MAT[r.fam][0]} ${M.matName(r.fam, 1)} với ${eira(r.cost)} (${num(r.unit)}/món). ` +
+    `Tiết kiệm **${num(r.saved)}** Eira so với cửa hàng bot. Dùng \`eghep\` để ghép lên bậc cao.`;
 function quoteEmbed(v, q) {
     const byPrice = new Map();
     for (const f of q.fills) byPrice.set(f.price, (byPrice.get(f.price) || 0) + f.qty);
@@ -113,16 +130,17 @@ function helpEmbed() {
     const c = st.cfg;
     return new EmbedBuilder().setColor(COLOR).setTitle('📈 Cổ phiếu')
         .setDescription([
-            '`ecp` · bảng thị trường (có nút lật trang và menu chọn dự án)',
-            '`ecp <dự án>` · biểu đồ giá, sổ lệnh và nút Mua / Bán của một dự án',
-            '`ecp mua <dự án> <số cổ phần>` · mua ngay từ tin rao rẻ nhất',
-            '`ecp mua <dự án> <số> <giá>` · đặt giá: khớp ngay phần mua được, phần còn lại **chờ** (tiền bị giữ)',
-            '`ecp ban <dự án> <số> [giá]` · rao bán, bỏ trống giá thì theo giá thị trường',
-            '`ecp huy <dự án>` · rút tin rao và lệnh chờ (lệnh mua được hoàn tiền)',
+            '`ecp` · bảng thị trường (nút chuyển giữa **Dự án người chơi** và **Dự án do bot chạy**)',
+            '`ecp <dự án>` · biểu đồ giá và nút Mua / Bán của một dự án',
+            '`ecp mua <dự án> <số>` · mua cổ phần (dự án người chơi đặt thêm giá thì thành lệnh chờ)',
+            '`ecp ban <dự án> [số]` · bán cổ phần',
+            '`ecp huy <dự án>` · rút tin rao và lệnh chờ',
+            '`ecp hang <dự án> <số lượng>` · mua nguyên liệu rẻ từ xưởng đang chạy',
             '',
-            '`<dự án>` là số (vd `3`) hoặc tên không dấu, gõ tắt cũng được (vd `dayeira`).',
+            '`<dự án>` là số (vd `3`), mã `b1`…`b4` của dự án bot, hoặc tên không dấu gõ tắt (vd `dayeira`, `haiau`).',
+            'Lập và quản lý dự án của bạn (đổi giá, bơm vốn, hủy): lệnh `estartup`.',
             '',
-            '**Luật**',
+            '**Dự án của người chơi**',
             `• Giá mỗi ngày chỉ lệch ±${c.DAY_BAND_PCT}% so với giá chốt hôm trước, và luôn trong ${c.ANCHOR_LO_PCT}–${c.ANCHOR_HI_PCT}% **giá neo** (giá trị sổ sách mỗi cổ phần).`,
             '• Khớp lệnh ưu tiên giá tốt nhất, cùng giá thì lệnh đặt trước. Giá khớp là giá của lệnh đã nằm sẵn.',
             `• Người bán trả phí ${c.MARKET_FEE_PCT}% (bị đốt). Cổ phần mới mua bị khóa ${HOURS(c.LOCK_MS)} giờ mới bán lại được.`,
@@ -130,10 +148,21 @@ function helpEmbed() {
             '• Chủ dự án không được bán cổ phần. Cổ đông vẫn nhận cổ tức khi cổ phần đang rao.',
             `• Cần câu cấp ${c.MARKET_MIN_ROD}+ mới mua bán trên chợ, và tối đa ${c.INVESTOR_MAX_PCT}% cổ phần mỗi dự án (tính cả lệnh đang chờ).`,
             '• Dự án đóng băng vẫn bán được, nhưng **rủi ro phá sản cao**.',
-        ].join('\n'));
+            '',
+            ...F.helpLines(),
+        ].join('\n').slice(0, 4000));
 }
 
-// ---------- màn hình danh sách ----------
+// ---------- bảng thị trường ----------
+function tabRow(tab, withRefresh) {
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('cp:tab:players').setLabel('Dự án người chơi').setStyle(tab === 'players' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('cp:tab:bots').setLabel('Dự án do bot chạy').setStyle(tab === 'bots' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    );
+    if (withRefresh) row.addComponents(new ButtonBuilder().setCustomId('cp:rl:bots').setLabel('Làm mới').setStyle(ButtonStyle.Secondary));
+    return row;
+}
+
 function boardLine(r) {
     const s = r.s;
     const head = `**#${s.id} ${cut(s.name, 40)}**`;
@@ -145,15 +174,15 @@ function boardLine(r) {
     return `${head} ${s.status === 'frozen' ? '🧊' : '🟢'} **${num(r.price)}** ${arrow(r.change)} ${pct(r.change)} · neo ${num(r.anchor)}${mine}\n└ ${ask}`;
 }
 
-function boardPayload(uid, page) {
+function playersBoard(uid, page) {
     const b = st.marketBoard(uid);
     if (!b.rows.length) {
-        return { page: 0, payload: { content: 'Chưa có dự án nào. Lập dự án bằng `estartup tao ...` (gõ `estartup` để xem cách).', embeds: [], components: [], files: [] } };
+        return { page: 0, payload: { content: 'Chưa có dự án nào của người chơi. Lập dự án bằng lệnh `estartup`.', embeds: [], components: [tabRow('players')], files: [] } };
     }
     const pages = Math.max(1, Math.ceil(b.rows.length / PER_PAGE));
     const p = Math.min(Math.max(0, page), pages - 1);
     const rows = b.rows.slice(p * PER_PAGE, p * PER_PAGE + PER_PAGE);
-    const embed = new EmbedBuilder().setColor(COLOR).setTitle('📈 Thị trường cổ phiếu').setDescription(rows.map(boardLine).join('\n\n'));
+    const embed = new EmbedBuilder().setColor(COLOR).setTitle('📈 Dự án của người chơi').setDescription(rows.map(boardLine).join('\n\n'));
     const foot = [`Trang ${p + 1}/${pages}`];
     if (b.index != null) foot.push(`Chỉ số thị trường: ${b.index.toFixed(1).replace('.', ',')} (100 = giá gốc lúc gọi vốn)`);
     foot.push('ecp help để xem luật');
@@ -175,10 +204,17 @@ function boardPayload(uid, page) {
         description: cut(r.s.status === 'funding' ? `Đang gọi vốn ${r.s.sold_shares}/${num(st.cfg.SHARES)} cổ phần` : `${num(r.price)} ${arrow(r.change)} ${pct(r.change)}${r.s.status === 'frozen' ? ' · đóng băng' : ''}`, 100),
         value: String(r.s.id),
     })));
-    return { page: p, payload: { content: '', embeds: [embed], components: [nav, new ActionRowBuilder().addComponents(menu)], files: [] } };
+    return { page: p, payload: { content: '', embeds: [embed], components: [tabRow('players'), nav, new ActionRowBuilder().addComponents(menu)], files: [] } };
 }
 
-// ---------- màn hình một dự án ----------
+function botsBoard(uid) {
+    const b = F.botBoard(uid);
+    const menu = new StringSelectMenuBuilder().setCustomId('qu:sel').setPlaceholder('Chọn dự án để xem biểu đồ…').addOptions(b.options);
+    return { page: 0, payload: { content: '', embeds: [b.embed], components: [tabRow('bots', true), new ActionRowBuilder().addComponents(menu)], files: [] } };
+}
+const boardPayload = (uid, tab, page) => (tab === 'bots' ? botsBoard(uid) : playersBoard(uid, page));
+
+// ---------- màn hình một dự án của người chơi ----------
 const STATUS_TEXT = {
     funding: '🟡 Đang gọi vốn', active: '🟢 Đang hoạt động', frozen: '🧊 Đóng băng (lỗ nặng)',
     closed: '✅ Đã kết thúc', bankrupt: '💥 Phá sản', failed: '❌ Gọi vốn thất bại', cancelled: '🚫 Đã hủy',
@@ -208,7 +244,10 @@ function projectPayload(uid, id, { fresh = false } = {}) {
     } else {
         const chg = (s.ref_price ? d.price / s.ref_price : 1) - 1;
         lines.push(`${STATUS_TEXT[s.status] || s.status} · Chủ: <@${s.owner_id}>`);
-        if (d.live) lines.push(`Giá **${num(d.price)}** ${arrow(chg)} ${pct(chg)} so với hôm qua · neo ${num(d.band.anchor)} · khung ${num(d.band.lo)}–${num(d.band.hi)}`);
+        if (d.live) {
+            lines.push(`Giá **${num(d.price)}** ${arrow(chg)} ${pct(chg)} so với hôm qua · neo ${num(d.band.anchor)} · khung ${num(d.band.lo)}–${num(d.band.hi)}`);
+            if (s.status === 'active') lines.push(`🏭 Bán ${MAT[s.fam][0]} ${M.matName(s.fam, 1)} giá **${num(s.price)}**/món (${cmpBot(s.price)}), còn **${num(s.stock)}** món · nút **Mua hàng** hoặc \`ecp hang ${s.id} <số>\``);
+        }
         const name = `chart-${s.id}-${Math.floor(Date.now() / 1000)}.png`;
         files.push(new AttachmentBuilder(renderChart(d, { fresh }), { name }));
         embed.setImage(`attachment://${name}`);
@@ -225,24 +264,29 @@ function projectPayload(uid, id, { fresh = false } = {}) {
     embed.setDescription(lines.join('\n'));
 
     const btn = (cid, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(cid).setLabel(label).setStyle(style);
+    // ◀ ▶ có mã riêng (gp / gn): chỉ có một dự án thì prev = next, dùng chung mã sẽ bị Discord từ chối vì trùng customId
+    const navBtn = (cid, label) => btn(cid, label).setDisabled(order.length <= 1);
     const rowsC = [];
     if (s.status === 'funding') {
         rowsC.push(new ActionRowBuilder().addComponents(
-            btn(`cp:go:${prev}`, '◀'), btn(`cp:buy:${id}`, 'Góp vốn', ButtonStyle.Success), btn(`cp:go:${next}`, '▶'), btn('cp:back', 'Về bảng'),
+            navBtn(`cp:gp:${prev}`, '◀'), btn(`cp:buy:${id}`, 'Góp vốn', ButtonStyle.Success), navBtn(`cp:gn:${next}`, '▶'), btn('cp:back', 'Về bảng'),
         ));
     } else if (d.live) {
         rowsC.push(new ActionRowBuilder().addComponents(
-            btn(`cp:go:${prev}`, '◀'), btn(`cp:buy:${id}`, 'Mua', ButtonStyle.Success), btn(`cp:sell:${id}`, 'Bán', ButtonStyle.Danger),
-            btn(`cp:go:${next}`, '▶'), btn('cp:back', 'Về bảng'),
+            navBtn(`cp:gp:${prev}`, '◀'), btn(`cp:buy:${id}`, 'Mua', ButtonStyle.Success), btn(`cp:sell:${id}`, 'Bán', ButtonStyle.Danger),
+            navBtn(`cp:gn:${next}`, '▶'), btn('cp:back', 'Về bảng'),
         ));
-        rowsC.push(new ActionRowBuilder().addComponents(btn(`cp:cancel:${id}`, 'Hủy lệnh của tôi'), btn(`cp:rp:${id}`, 'Làm mới')));
+        const second = [btn(`cp:cancel:${id}`, 'Hủy lệnh của tôi')];
+        if (s.status === 'active') second.push(btn(`cp:goods:${id}`, 'Mua hàng', ButtonStyle.Primary));
+        second.push(btn(`cp:rp:${id}`, 'Làm mới'));
+        rowsC.push(new ActionRowBuilder().addComponents(second));
     } else {
         rowsC.push(new ActionRowBuilder().addComponents(btn('cp:back', 'Về bảng'), btn(`cp:rp:${id}`, 'Làm mới')));
     }
     return { d, payload: { content: '', embeds: [embed], components: rowsC, files } };
 }
 
-// ---------- hộp thoại đặt lệnh ----------
+// ---------- hộp thoại ----------
 function orderModal(kind, d, modalId) {
     const s = d.s;
     const funding = s.status === 'funding';
@@ -261,6 +305,15 @@ function orderModal(kind, d, modalId) {
         ));
     }
     return modal;
+}
+function goodsModal(d, modalId) {
+    const s = d.s;
+    return new ModalBuilder().setCustomId(modalId).setTitle(cut(`Mua hàng #${s.id} ${s.name}`, 45)).addComponents(
+        new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('qty').setLabel(`Số lượng muốn mua (${num(s.price)}/món)`).setStyle(TextInputStyle.Short)
+                .setRequired(true).setMinLength(1).setMaxLength(4).setPlaceholder(`Còn ${num(s.stock)} món, tối đa ${num(st.cfg.MAX_BUY)} mỗi lần`),
+        ),
+    );
 }
 
 // ---------- xử lý đặt lệnh (dùng chung cho hộp thoại và lệnh gõ) ----------
@@ -288,7 +341,6 @@ function doBuy(uid, id, n, price) {
     if (!q.ok) return { text: marketError(q) };
     return { quote: { v, q, n } };
 }
-
 function doSell(uid, id, n, price) {
     const r = st.listShares(uid, id, n, price);
     return { text: r.ok ? askText(r) : marketError(r) };
@@ -321,13 +373,11 @@ async function confirmAndBuy(send, uid, id, quote) {
 // ---------- phiên làm việc có nút bấm ----------
 async function startSession(msg, first) {
     const uid = msg.author.id;
-    const state = { page: 0 };
+    const state = { tab: first.tab || 'players', page: 0 };
     let init;
-    if (first.board) { init = boardPayload(uid, 0); state.page = init.page; }
-    else {
-        init = projectPayload(uid, first.id);
-        if (init.error) return msg.reply(init.error);
-    }
+    if (first.fund) { init = F.fundPayload(uid, first.fund); if (init.error) return msg.reply(init.error); state.tab = 'bots'; }
+    else if (first.id) { init = projectPayload(uid, first.id); if (init.error) return msg.reply(init.error); }
+    else { init = boardPayload(uid, state.tab, 0); state.page = init.page; }
     const sent = await msg.reply(init.payload);
     if (!init.payload.components.length) return sent;
     const collector = sent.createMessageComponentCollector({
@@ -339,8 +389,14 @@ async function startSession(msg, first) {
         },
     });
     const show = (i, built) => i.update({ ...built.payload, attachments: [] });
+    const showBoard = (i) => { const b = boardPayload(uid, state.tab, state.page); state.page = b.page; return show(i, b); };
     const showProject = async (i, id, opts) => {
         const p = projectPayload(uid, id, opts);
+        if (p.error) return i.reply({ content: p.error, flags: EPH });
+        return show(i, p);
+    };
+    const showFund = async (i, key, opts) => {
+        const p = F.fundPayload(uid, key, opts);
         if (p.error) return i.reply({ content: p.error, flags: EPH });
         return show(i, p);
     };
@@ -359,7 +415,6 @@ async function startSession(msg, first) {
         await m.deferUpdate();
         if (n === null || Number.isNaN(n) || n < 1) return m.followUp({ content: 'Số cổ phần phải là số nguyên từ 1 trở lên. Bấm nút để thử lại.', flags: EPH });
         if (Number.isNaN(price)) return m.followUp({ content: 'Giá phải là số nguyên. Bấm nút để thử lại.', flags: EPH });
-
         const refresh = async () => {
             const np = projectPayload(uid, id, { fresh: true });
             if (!np.error) await m.editReply({ ...np.payload, attachments: [] }).catch(() => {});
@@ -373,25 +428,61 @@ async function startSession(msg, first) {
         return refresh();
     }
 
+    async function handleGoods(i, id) {
+        const d = st.chartData(id, uid);
+        if (!d) return i.reply({ content: 'Không có dự án này.', flags: EPH });
+        if (d.s.status !== 'active') return i.reply({ content: goodsError({ reason: 'notactive' }), flags: EPH });
+        const modalId = `cp:m:goods:${id}:${i.id}`;
+        await i.showModal(goodsModal(d, modalId));
+        const m = await i.awaitModalSubmit({ time: 120_000, filter: (x) => x.customId === modalId && x.user.id === uid }).catch(() => null);
+        if (!m) return null;
+        const qty = parseField(m.fields.getTextInputValue('qty'));
+        await m.deferUpdate();
+        if (qty === null || Number.isNaN(qty) || qty < 1) return m.followUp({ content: goodsError({ reason: 'qty' }), flags: EPH });
+        const r = st.buy(uid, id, qty);
+        const np = projectPayload(uid, id, { fresh: true });
+        if (!np.error) await m.editReply({ ...np.payload, attachments: [] }).catch(() => {});
+        return m.followUp({ content: r.ok ? goodsText(r) : goodsError(r), flags: EPH });
+    }
+
+    async function handleFund(i, action, arg) {
+        if (action === 'sel') return showFund(i, i.values[0]);
+        if (action === 'go') return showFund(i, arg);
+        if (action === 'rf') return showFund(i, arg, { fresh: true });
+        if (action === 'back') { state.tab = 'bots'; return showBoard(i); }
+        if (action === 'all') {
+            const r = B.sellShares(uid, arg, null);
+            const p = F.fundPayload(uid, arg, { fresh: true });
+            await show(i, p.error ? boardPayload(uid, 'bots', 0) : p);
+            return i.followUp({ content: r.ok ? F.sellText(r) : F.errorText(r), flags: EPH });
+        }
+        if (action === 'buy' || action === 'sell') return F.handleOrder(i, action, arg, uid);
+        return null;
+    }
+
     collector.on('collect', async (i) => {
         try {
-            const [, action, arg] = i.customId.split(':');
-            if (action === 'sel') return await showProject(i, Number(i.values[0]));
+            const [ns, action, arg] = i.customId.split(':');
+            if (ns === 'qu') return await handleFund(i, action, arg);
+            if (action === 'tab') { state.tab = arg === 'bots' ? 'bots' : 'players'; state.page = 0; return await showBoard(i); }
+            if (action === 'rl') { if (arg === 'bots' || arg === 'players') state.tab = arg; return await showBoard(i); }
             if (action === 'noop') return await i.deferUpdate();
-            if (action === 'pg') { const b = boardPayload(uid, Number(arg)); state.page = b.page; return await show(i, b); }
-            if (action === 'back') return await show(i, boardPayload(uid, state.page));
-            if (action === 'go') return await showProject(i, Number(arg));
+            if (action === 'pg') { state.tab = 'players'; state.page = Number(arg); return await showBoard(i); }
+            if (action === 'back') { state.tab = 'players'; return await showBoard(i); }
+            if (action === 'sel') return await showProject(i, Number(i.values[0]));
+            if (action === 'go' || action === 'gp' || action === 'gn') return await showProject(i, Number(arg));
             if (action === 'rp') return await showProject(i, Number(arg), { fresh: true });
             if (action === 'cancel') {
                 const r = st.cancelOrders(uid, Number(arg));
                 const p = projectPayload(uid, Number(arg), { fresh: true });
-                await show(i, p.error ? boardPayload(uid, state.page) : p);
+                await show(i, p.error ? boardPayload(uid, 'players', state.page) : p);
                 return await i.followUp({
                     content: r.ok ? `🗑️ Đã rút ${r.count} lệnh chờ${r.refund ? `, hoàn ${eira(r.refund)} tiền ký quỹ` : ''}.` : 'Bạn không có lệnh chờ nào ở dự án này.',
                     flags: EPH,
                 });
             }
             if (action === 'buy' || action === 'sell') return await handleOrder(i, action, Number(arg));
+            if (action === 'goods') return await handleGoods(i, Number(arg));
             return null;
         } catch (e) {
             console.error('[ecp] lỗi khi xử lý nút', e);
@@ -406,40 +497,65 @@ async function startSession(msg, first) {
 
 // ---------- lệnh gõ tay ----------
 async function cmdBuy(msg, args) {
+    const uid = msg.author.id;
     const t = parseTarget(args);
-    const p = resolveProject(t.projTokens);
-    if (p.error) return msg.reply(p.error);
+    const tg = resolveTarget(t.projTokens);
+    if (tg.error) return msg.reply(tg.error);
     if (!t.hasN || Number.isNaN(t.n)) return msg.reply('Cách dùng: `ecp mua <dự án> <số cổ phần> [giá]`');
     if (t.price !== null && Number.isNaN(t.price)) return msg.reply('Giá phải là số nguyên.');
-    const res = doBuy(msg.author.id, p.id, t.n, t.price);
+    if (tg.kind === 'fund') {
+        if (t.price !== null) return msg.reply('Dự án do bot chạy mua ở giá hiện tại, không đặt giá được. Gõ `ecp mua <dự án> <số>`.');
+        const r = B.buyShares(uid, tg.key, t.n);
+        return msg.reply(r.ok ? F.buyText(r) : F.errorText(r));
+    }
+    const res = doBuy(uid, tg.id, t.n, t.price);
     if (!res.quote) return msg.reply(res.text);
-    await confirmAndBuy((body) => msg.reply(body), msg.author.id, p.id, res.quote);
+    await confirmAndBuy((body) => msg.reply(body), uid, tg.id, res.quote);
     return null;
 }
 
 async function cmdSell(msg, args) {
+    const uid = msg.author.id;
     const t = parseTarget(args);
-    const p = resolveProject(t.projTokens);
-    if (p.error) return msg.reply(p.error);
-    if (!t.hasN || Number.isNaN(t.n)) return msg.reply('Cách dùng: `ecp ban <dự án> <số cổ phần> [giá]`');
+    const tg = resolveTarget(t.projTokens);
+    if (tg.error) return msg.reply(tg.error);
+    if (t.hasN && Number.isNaN(t.n)) return msg.reply('Số cổ phần phải là số nguyên.');
     if (t.price !== null && Number.isNaN(t.price)) return msg.reply('Giá phải là số nguyên.');
-    return msg.reply(doSell(msg.author.id, p.id, t.n, t.price).text);
+    if (tg.kind === 'fund') {
+        if (t.price !== null) return msg.reply('Dự án do bot chạy bán ở giá hiện tại, không đặt giá được. Gõ `ecp ban <dự án> [số]`.');
+        const r = B.sellShares(uid, tg.key, t.hasN ? t.n : null);
+        return msg.reply(r.ok ? F.sellText(r) : F.errorText(r));
+    }
+    if (!t.hasN) return msg.reply('Cách dùng: `ecp ban <dự án> <số cổ phần> [giá]`');
+    return msg.reply(doSell(uid, tg.id, t.n, t.price).text);
 }
 
 async function cmdCancel(msg, args) {
-    const p = resolveProject(args);
-    if (p.error) return msg.reply(p.error);
-    const r = st.cancelOrders(msg.author.id, p.id);
+    const tg = resolveTarget(args);
+    if (tg.error) return msg.reply(tg.error);
+    if (tg.kind === 'fund') return msg.reply('Dự án do bot chạy mua bán thẳng với bot nên không có lệnh chờ để rút.');
+    const r = st.cancelOrders(msg.author.id, tg.id);
     return msg.reply(r.ok
-        ? `🗑️ Đã rút ${r.count} lệnh chờ ở dự án #${p.id}${r.refund ? `, hoàn ${eira(r.refund)} tiền ký quỹ` : ''}.`
+        ? `🗑️ Đã rút ${r.count} lệnh chờ ở dự án #${tg.id}${r.refund ? `, hoàn ${eira(r.refund)} tiền ký quỹ` : ''}.`
         : 'Bạn không có lệnh chờ nào ở dự án này.');
+}
+
+async function cmdGoods(msg, args) {
+    const t = parseTarget(args);
+    const tg = resolveTarget(t.projTokens);
+    if (tg.error) return msg.reply(tg.error);
+    if (tg.kind === 'fund') return msg.reply('Dự án do bot chạy không bán hàng. Mua hàng từ xưởng của người chơi: `ecp hang <số dự án> <số lượng>`.');
+    if (!t.hasN || Number.isNaN(t.n)) return msg.reply('Cách dùng: `ecp hang <dự án> <số lượng>`');
+    const r = st.buy(msg.author.id, tg.id, t.n);
+    return msg.reply(r.ok ? goodsText(r) : goodsError(r));
 }
 
 module.exports = {
     name: 'cophieu',
     aliases: ['cp'],
-    description: 'Cổ phiếu: bảng thị trường, biểu đồ giá, mua bán cổ phần các dự án khởi nghiệp',
-    async run(msg, args) {
+    description: 'Cổ phiếu: bảng thị trường, biểu đồ giá, mua bán cổ phần dự án của người chơi và dự án do bot chạy',
+    // opts.tab = 'bots' khi gọi từ lối tắt `equy`
+    async run(msg, args, opts = {}) {
         // Thông báo chờ (bán được cổ phần, lệnh mua khớp, chia cổ tức, đóng băng, phá sản...) hiện ra trước khi làm lệnh
         const n = st.takeNotices(msg.author.id, 8);
         if (n.texts.length) {
@@ -447,13 +563,14 @@ module.exports = {
             await msg.reply(`🔔 **Thông báo**\n${body}${n.left ? `\n… còn ${n.left} thông báo nữa (gõ lệnh lần nữa để xem tiếp).` : ''}`).catch(() => {});
         }
         const sub = M.norm(args[0]);
-        if (!sub) return startSession(msg, { board: true });
+        if (!sub) return startSession(msg, { tab: opts.tab || 'players' });
         if (sub === 'help' || sub === 'huongdan') return msg.reply({ embeds: [helpEmbed()] });
         if (sub === 'mua' || sub === 'buy') return cmdBuy(msg, args.slice(1));
         if (sub === 'ban' || sub === 'sell') return cmdSell(msg, args.slice(1));
         if (sub === 'huy' || sub === 'rut' || sub === 'cancel') return cmdCancel(msg, args.slice(1));
-        const p = resolveProject(args);
-        if (p.error) return msg.reply(p.error);
-        return startSession(msg, { id: p.id });
+        if (sub === 'hang' || sub === 'goods') return cmdGoods(msg, args.slice(1));
+        const tg = resolveTarget(args);
+        if (tg.error) return msg.reply(tg.error);
+        return startSession(msg, tg.kind === 'fund' ? { fund: tg.key } : { id: tg.id });
     },
 };
