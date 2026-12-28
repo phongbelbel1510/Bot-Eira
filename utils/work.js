@@ -1,7 +1,7 @@
 // utils/work.js: LÀM VIỆC. Không đụng Discord, chỉ đọc / ghi database. Số liệu và luật ở data/jobs.js.
 //
 // Mỗi người có một dòng trạng thái: cấp hiện tại (cột `job` giữ chỉ số cấp), số ca đã làm ở cấp này, tổng số ca, tổng lương đã kiếm, giờ làm ca cuối.
-// Mỗi ca là một việc NGẪU NHIÊN, lương chỉ phụ thuộc cấp. Lương là tiền nhận từ hệ thống (như khu vườn, chuồng trại).
+// Mỗi ca là một việc NGẪU NHIÊN, khoảng lương phụ thuộc cấp. Lương là tiền nhận từ hệ thống (như khu vườn, chuồng trại).
 // Mọi hàm ghi chạy đồng bộ trong MỘT giao dịch nên bấm nhanh hai lần cũng không làm được hai ca trong 5 phút.
 const { randomInt } = require('node:crypto');
 const { raw, getUser, addEira } = require('./db');
@@ -50,7 +50,7 @@ function getStatus(userId, now = Date.now()) {
     return describe(readRow(userId), now);
 }
 
-// Làm một ca: việc ngẫu nhiên, trả lương theo cấp. Chưa đủ 5 phút kể từ ca trước thì không làm được (không tốn gì).
+// Làm một ca: việc ngẫu nhiên, trả lương ngẫu nhiên trong khoảng của cấp. Chưa đủ 5 phút kể từ ca trước thì không làm được (không tốn gì).
 // Đủ WORKS_PER_LEVEL ca ở cấp này thì lên cấp (lương cao hơn). Nếu ca số dư vượt mức (dữ liệu cũ), phần dư được giữ lại và có thể lên nhiều cấp một lúc.
 // `pick(n)` trả về số nguyên ngẫu nhiên trong [0, n), chỉ để kiểm thử truyền vào hàm cố định.
 function work(userId, now = Date.now(), pick = randomInt) {
@@ -59,7 +59,7 @@ function work(userId, now = Date.now(), pick = randomInt) {
         const r = readRow(userId);
         if (onCooldown(r, now)) return { ok: false, reason: 'cooldown', ...describe(r, now) };
         const before = J.LEVELS[r.job];
-        const wage = before.wage;
+        const wage = before.min + pick(before.max - before.min + 1);
         const task = J.TASKS[pick(J.TASKS.length)];
         let level = r.job, done = r.done + 1, gained = 0;
         while (level < LAST && done >= J.WORKS_PER_LEVEL) { level += 1; done -= J.WORKS_PER_LEVEL; gained += 1; }

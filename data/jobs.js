@@ -10,28 +10,35 @@
 //   • Câu cá ra ~2.300 Eira/lần ở cấp 1 tới ~13.500 Eira/lần ở cấp 100. Tổng chi phí nâng cần câu từ cấp 1 tới 100 là ~47,5 triệu Eira
 //     (33,5 triệu phí Eira + 14 triệu vật liệu quy theo giá shop). Người câu nhẹ nhàng (~40 lần/ngày) mất ~131 ngày.
 //   • Bảng lương này nhằm GIẢM ÁP LỰC TIỀN khi nâng cần câu và đầu tư cổ phiếu mà chỉ gây LẠM PHÁT NHẸ:
-//       - người chơi nhẹ nhàng (40 lần câu + 24 ca/ngày): lương chiếm ~10 đến 21% thu nhập (hay gặp 13 đến 19%), rút ngắn ~16% thời gian lên cần cấp 100 (131 → 110 ngày);
-//       - người chơi chăm câu cá (300 lần câu + 60 ca/ngày): lương chỉ chiếm ~4 đến 6% thu nhập, gần như không đẩy lạm phát.
-//   • Làm đều mỗi 5 phút được 12 ca/giờ: cấp 1 ~4.800 Eira/giờ, cấp cao nhất ~36.000 Eira/giờ. Trần mỗi người ở cấp cao nhất nếu bấm đều cả ngày
-//     (288 ca) là ~864.000 Eira/ngày, nhỏ hơn thu nhập câu cá của người chơi chăm. Câu cá vẫn là nguồn thu lớn nhất.
+//       - người chơi nhẹ nhàng (40 lần câu + 24 ca/ngày): lương chiếm ~16% thu nhập, rút ngắn ~19% thời gian lên cần cấp 100 (132 → 107 ngày);
+//       - người chơi chăm câu cá (300 lần câu + 60 ca/ngày): lương chỉ chiếm ~5% thu nhập, gần như không đẩy lạm phát.
+//   • Làm đều mỗi 5 phút được 12 ca/giờ: cấp 1 ~6.000 Eira/giờ, cấp cao nhất ~45.000 Eira/giờ. Trần mỗi người ở cấp cao nhất nếu bấm đều cả ngày
+//     (288 ca) là ~1.080.000 Eira/ngày, nhỏ hơn thu nhập câu cá của người chơi chăm. Câu cá vẫn là nguồn thu lớn nhất.
+//   • Mỗi ca nhận ngẫu nhiên quanh mức `wage` (±SPREAD), trung bình vẫn bằng `wage` nên các số trên tính theo `wage`.
 //   • Đi hết thang cần TOTAL_TO_TOP ca (270 ca, ~22,5 giờ chờ liên tục), chơi nhẹ nhàng thì mất 1 đến 2 tuần.
 // Muốn giảm / tăng lạm phát: nhân toàn bộ cột `wage` với một hệ số (chạy lại mô phỏng để kiểm tra).
 const COOLDOWN_MS = 5 * 60_000;
 const WORKS_PER_LEVEL = 30;
 
-// Chỉ khác nhau ở tên cấp và lương mỗi ca
+// Chỉ khác nhau ở tên cấp và lương mỗi ca (`wage` là mức trung bình)
 const LEVELS = [
-    { name: 'Tập sự', wage: 400 },
-    { name: 'Học việc', wage: 500 },
-    { name: 'Nhân viên', wage: 650 },
-    { name: 'Nhân viên giỏi', wage: 800 },
-    { name: 'Thợ lành nghề', wage: 1_000 },
-    { name: 'Chuyên viên', wage: 1_250 },
-    { name: 'Chuyên gia', wage: 1_550 },
-    { name: 'Trưởng nhóm', wage: 1_900 },
-    { name: 'Quản lý cấp cao', wage: 2_400 },
-    { name: 'Bậc thầy', wage: 3_000 },
+    { name: 'Tập sự', wage: 500 },
+    { name: 'Học việc', wage: 625 },
+    { name: 'Nhân viên', wage: 800 },
+    { name: 'Nhân viên giỏi', wage: 1_000 },
+    { name: 'Thợ lành nghề', wage: 1_250 },
+    { name: 'Chuyên viên', wage: 1_550 },
+    { name: 'Chuyên gia', wage: 1_950 },
+    { name: 'Trưởng nhóm', wage: 2_400 },
+    { name: 'Quản lý cấp cao', wage: 3_000 },
+    { name: 'Bậc thầy', wage: 3_750 },
 ];
+
+const SPREAD = 0.2;
+for (const l of LEVELS) {
+    l.min = Math.round(l.wage * (1 - SPREAD));
+    l.max = Math.round(l.wage * (1 + SPREAD));
+}
 
 // Kho việc ngẫu nhiên. `title` là tên ngắn, `did` nối sau "Bạn đã ..."
 const TASKS = [

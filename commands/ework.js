@@ -17,6 +17,7 @@ const PER = W.WORKS_PER_LEVEL;
 
 const ts = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 const bar = (ratio, len = 10) => { const f = Math.max(0, Math.min(len, Math.round(ratio * len))); return '▰'.repeat(f) + '▱'.repeat(len - f); };
+const range = (l) => `${num(l.min)} đến ${num(l.max)}`;
 const levelLabel = (i) => `Cấp ${i + 1} · ${W.LEVELS[i].name}`;
 function fmtWait(ms) {
     const s = Math.max(1, Math.ceil(ms / 1000));
@@ -27,7 +28,7 @@ function fmtWait(ms) {
 // Dòng tiến độ lên cấp: luôn hiện "đã làm / cần làm" và còn bao nhiêu ca nữa
 function progressLine(s) {
     if (s.maxed) return `👑 Bạn đã đạt **cấp cao nhất** (${levelLabel(s.levelIndex)}). Đã làm **${num(s.total)}** ca.`;
-    return `📈 Lên cấp: ${bar(s.done / s.need)} **${s.done}/${s.need}** ca · còn **${s.remaining}** ca nữa để lên **${levelLabel(s.levelIndex + 1)}** (lương ${num(s.next.wage)}/ca)`;
+    return `📈 Lên cấp: ${bar(s.done / s.need)} **${s.done}/${s.need}** ca · còn **${s.remaining}** ca nữa để lên **${levelLabel(s.levelIndex + 1)}** (lương ${range(s.next)}/ca)`;
 }
 
 const buttonRow = () => new ActionRowBuilder().addComponents(
@@ -40,7 +41,7 @@ function resultPayload(r) {
     const lines = [`Bạn đã ${r.task.did}.`, `💰 **+${num(r.wage)}** Eira · ${levelLabel(r.beforeIndex)}`];
     if (r.promoted) {
         const more = r.levelsGained > 1 ? ` (lên ${r.levelsGained} cấp một lúc)` : '';
-        lines.push('', `🎉 **LÊN CẤP!** Bạn lên **${levelLabel(r.levelIndex)}**${more}, lương mỗi ca ${num(r.before.wage)} → **${num(r.level.wage)}** Eira.`);
+        lines.push('', `🎉 **LÊN CẤP!** Bạn lên **${levelLabel(r.levelIndex)}**${more}, lương mỗi ca ${range(r.before)} → **${range(r.level)}** Eira.`);
     }
     lines.push('', progressLine(r), `⏳ Ca tiếp theo ${ts(r.readyAt)} (cách nhau ${CD_MIN} phút, làm bao nhiêu ca cũng được)`);
     const embed = new EmbedBuilder().setColor(COLOR).setTitle(`${r.task.emoji} ${r.task.title}`).setDescription(lines.join('\n'))
@@ -52,7 +53,7 @@ function resultPayload(r) {
 function statusPayload(s, note = '') {
     const lines = [];
     if (note) lines.push(note, '');
-    lines.push(`Lương mỗi ca: **${eira(s.level.wage)}**`, progressLine(s), '');
+    lines.push(`Lương mỗi ca: **${range(s.level)}** Eira`, progressLine(s), '');
     lines.push(s.ready
         ? `✅ **Sẵn sàng làm việc!** Gõ \`ework\` hoặc bấm nút bên dưới.`
         : `⏳ Đang nghỉ giữa ca, làm tiếp ${ts(s.readyAt)} (còn ${fmtWait(s.waitMs)}).`);
@@ -64,7 +65,7 @@ function statusPayload(s, note = '') {
 function ladderEmbed(s) {
     const lines = W.LEVELS.map((l, i) => {
         const here = i === s.levelIndex ? ` ◀ **bạn đang ở đây** (${s.maxed ? `${num(s.total)} ca` : `${s.done}/${s.need}`})` : '';
-        return `\`${String(i + 1).padStart(2, ' ')}\` **${l.name}** · lương ${num(l.wage)}/ca${here}`;
+        return `\`${String(i + 1).padStart(2, ' ')}\` **${l.name}** · lương ${range(l)}/ca${here}`;
     });
     return new EmbedBuilder().setColor(COLOR).setTitle('💼 Các cấp')
         .setDescription([
