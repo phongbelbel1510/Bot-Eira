@@ -101,6 +101,7 @@ function askText(r) {
 function goodsError(r) {
     return {
         none: 'Không có dự án này.',
+        noshop: 'Đội thương thuyền không bán hàng.',
         notactive: 'Dự án này hiện không bán hàng (chưa chạy, đã đóng hoặc đang đóng băng).',
         qty: 'Số lượng phải là số nguyên từ 1 trở lên.',
         max: `Mỗi lần mua tối đa ${num(r.max)} món.`,
@@ -246,7 +247,11 @@ function projectPayload(uid, id, { fresh = false } = {}) {
         lines.push(`${STATUS_TEXT[s.status] || s.status} · Chủ: <@${s.owner_id}>`);
         if (d.live) {
             lines.push(`Giá **${num(d.price)}** ${arrow(chg)} ${pct(chg)} so với hôm qua · neo ${num(d.band.anchor)} · khung ${num(d.band.lo)}–${num(d.band.hi)}`);
-            if (s.status === 'active') lines.push(`🏭 Bán ${MAT[s.fam][0]} ${M.matName(s.fam, 1)} giá **${num(s.price)}**/món (${cmpBot(s.price)}), còn **${num(s.stock)}** món · nút **Mua hàng** hoặc \`ecp hang ${s.id} <số>\``);
+            if (s.offer_left > 0) lines.push(`📣 Đang phát hành thêm **${num(s.offer_left)}** cổ phần giá ${num(s.offer_price)} · \`estartup muathem ${s.id} <số>\``);
+            if (st.isShip(s)) {
+                const last = s.trips ? `${s.last_result >= 0 ? 'thắng +' : 'thua −'}${num(Math.abs(s.last_result))}` : 'chưa có';
+                lines.push(`⛵ Thương thuyền ${st.SHIP.ROUTES[s.fam].title} · chuyến vừa rồi: **${last}** · thắng ${num(s.wins)}/${num(s.trips)} chuyến`);
+            } else if (s.status === 'active') lines.push(`🏭 Bán ${MAT[s.fam][0]} ${M.matName(s.fam, 1)} giá **${num(s.price)}**/món (${cmpBot(s.price)}), còn **${num(s.stock)}** món · nút **Mua hàng** hoặc \`ecp hang ${s.id} <số>\``);
         }
         const name = `chart-${s.id}-${Math.floor(Date.now() / 1000)}.png`;
         files.push(new AttachmentBuilder(renderChart(d, { fresh }), { name }));
@@ -277,7 +282,7 @@ function projectPayload(uid, id, { fresh = false } = {}) {
             navBtn(`cp:gn:${next}`, '▶'), btn('cp:back', 'Về bảng'),
         ));
         const second = [btn(`cp:cancel:${id}`, 'Hủy lệnh của tôi')];
-        if (s.status === 'active') second.push(btn(`cp:goods:${id}`, 'Mua hàng', ButtonStyle.Primary));
+        if (s.status === 'active' && !st.isShip(s)) second.push(btn(`cp:goods:${id}`, 'Mua hàng', ButtonStyle.Primary));
         second.push(btn(`cp:rp:${id}`, 'Làm mới'));
         rowsC.push(new ActionRowBuilder().addComponents(second));
     } else {
@@ -364,7 +369,7 @@ async function confirmAndBuy(send, uid, id, quote) {
     // chốt giá tối đa đã thấy: tin rao đổi giá giữa chừng thì từ chối, không trừ tiền
     const r = st.marketBuy(uid, id, quote.n, { maxPrice: quote.q.worst });
     const text = r.ok
-        ? `✅ Đã mua **${num(r.n)}** cổ phần **${quote.v.name}** với ${eira(r.total)}. Bạn đang giữ ${r.have}/${num(st.cfg.SHARES)} cổ phần.`
+        ? `✅ Đã mua **${num(r.n)}** cổ phần **${quote.v.name}** với ${eira(r.total)}. Bạn đang giữ ${r.have}/${num(quote.v.shares)} cổ phần.`
         : `${marketError(r)}\nTin rao vừa thay đổi, hãy thử lại để xem giá mới.`;
     await click.update({ content: text, embeds: [], components: [] }).catch(() => {});
     return r;
@@ -431,6 +436,7 @@ async function startSession(msg, first) {
     async function handleGoods(i, id) {
         const d = st.chartData(id, uid);
         if (!d) return i.reply({ content: 'Không có dự án này.', flags: EPH });
+        if (st.isShip(d.s)) return i.reply({ content: goodsError({ reason: 'noshop' }), flags: EPH });
         if (d.s.status !== 'active') return i.reply({ content: goodsError({ reason: 'notactive' }), flags: EPH });
         const modalId = `cp:m:goods:${id}:${i.id}`;
         await i.showModal(goodsModal(d, modalId));

@@ -17,6 +17,7 @@
 // Thêm bộ quét định kỳ (startSweeper) để dự án không có ai chạm vào vẫn được chia lãi, đóng băng, phá sản đúng hạn,
 // kể cả khi bot tắt một lúc rồi bật lại (nó tự bắt kịp theo từng giờ, kết quả giống hệt chạy liên tục).
 // Mọi hàm công khai chạy đồng bộ trong MỘT giao dịch: lỗi giữa chừng thì không ghi gì.
+const { randomInt } = require('node:crypto');
 const { raw, getUser, spend, addEira } = require('./db');
 const M = require('../data/materials');
 const BF = require('../data/botfunds');
@@ -25,6 +26,20 @@ const { num } = require('./format');
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 
+// ===== ĐỘI THƯƠNG THUYỀN: không bán hàng cho người chơi, lời lỗ do mỗi chuyến đi quay ngẫu nhiên =====
+// Khác xưởng: tiền THẮNG là Eira mới được tạo ra (ghi âm vào `burned` để bảng cân đối vẫn khớp), tiền THUA bị đốt.
+// Mỗi chuyến tính theo phần trăm VỐN GỐC (goal). win / lose tính bằng phần vạn: 40 = 0,4%.
+const SHIP = {
+    MAX_GOAL: 5_000_000,          // trần vốn một đội, giới hạn lượng Eira tạo ra
+    VOYAGE_MS: 4 * 3600_000,      // 4 giờ một chuyến (6 chuyến / ngày)
+    ROUTES: {
+        venbo:     { title: 'Ven bờ (an toàn)',  winPct: 80, win: 40,  lose: 125 },   // trung bình ~ +0,4%/ngày
+        liendao:   { title: 'Liên đảo (vừa)',    winPct: 65, win: 100, lose: 165 },   // ~ +0,4%/ngày
+        vienduong: { title: 'Viễn dương (liều)', winPct: 45, win: 250, lose: 190 },   // ~ +0,5%/ngày
+    },
+};
+const isShip = (s) => Object.hasOwn(SHIP.ROUTES, s.fam);
+
 // ===== Cấu hình: chỉnh ở đây để cân bằng =====
 const cfg = {
     SHARES: 1000,                 // mỗi dự án có đúng 1000 cổ phần. Giá 1 cổ phần = vốn / 1000 (nên vốn phải là bội của GOAL_STEP)
@@ -32,13 +47,21 @@ const cfg = {
     MAX_GOAL: 20_000_000,         // vốn gọi tối đa
     GOAL_STEP: 1000,
     FUND_MS: 48 * HOUR,           // thời gian mở gọi vốn
-    LIFE_MS: 21 * DAY,            // vòng đời sau khi chạy: hết hạn thì tất toán
+    LIFE_MS: 0,                   // vòng đời sau khi chạy (vd 21 * DAY), hết hạn thì tất toán. 0 = không giới hạn
     MIN_ROD_LEVEL: 10,            // cấp cần câu tối thiểu để lập dự án (chặn tài khoản phụ mới tạo)
     LIST_FEE_PCT: 0.01,           // phí niêm yết (bị đốt) = 1% vốn, tối thiểu LIST_FEE_MIN
     LIST_FEE_MIN: 1000,
     OWNER_MIN_PCT: 25,            // chủ phải giữ ít nhất 25% cổ phần (khóa suốt vòng đời)
-    OWNER_MAX_PCT: 50,            // và nắm tối đa 50%
+    OWNER_MAX_PCT: 100,           // tối đa 100%: chủ tự góp toàn bộ thì chạy ngay, không cần gọi vốn
     INVESTOR_MAX_PCT: 30,         // mỗi nhà đầu tư tối đa 30% một dự án
+
+    // --- Phát hành thêm cổ phần, đóng dự án ---
+    ISSUE_MIN_AGE_MS: 7 * DAY,    // dự án chạy ít nhất 7 ngày mới được phát hành thêm
+    ISSUE_GAP_MS: 7 * DAY,        // hai đợt phát hành cách nhau ít nhất 7 ngày
+    ISSUE_MAX_PCT: 20,            // mỗi đợt tối đa 20% số cổ phần đang có
+    ISSUE_PRIORITY_MS: 24 * HOUR, // cổ đông cũ được mua trước, theo tỷ lệ đang giữ
+    ISSUE_PUBLIC_MS: 48 * HOUR,   // sau đó mở cho mọi người
+    CLOSE_MIN_AGE_MS: 7 * DAY,    // dự án chạy ít nhất 7 ngày chủ mới được đóng
     NAME_MIN: 3, NAME_MAX: 24,
 
     // --- Xưởng ---
@@ -172,6 +195,28 @@ CREATE TABLE IF NOT EXISTS startup_snaps (
     }
 }
 
+// Cột cho phát hành thêm: `shares` là TỔNG số cổ phần của từng dự án
+{
+    const have = raw.prepare('PRAGMA table_info(startups)').all().map((c) => c.name);
+    const add = { shares: cfg.SHARES, offer_left: 0, offer_price: 0, offer_public_at: 0, offer_ends: 0, last_offer: 0, last_voyage: 0, last_result: 0, trips: 0, wins: 0 };
+    for (const [col, def] of Object.entries(add)) {
+        if (!have.includes(col)) raw.exec(`ALTER TABLE startups ADD COLUMN ${col} INTEGER NOT NULL DEFAULT ${def}`);
+    }
+}
+raw.exec(`
+CREATE TABLE IF NOT EXISTS startup_rights (
+    startup_id INTEGER NOT NULL,
+    user_id    TEXT NOT NULL,
+    shares     INTEGER NOT NULL,
+    PRIMARY KEY (startup_id, user_id)
+);
+`);
+
+// Không giới hạn thời gian: bỏ hạn cho cả dự án đang chạy từ trước
+if (!cfg.LIFE_MS) {
+    raw.prepare("UPDATE startups SET ends_at = ? WHERE status IN ('active', 'frozen')").run(Number.MAX_SAFE_INTEGER);
+}
+
 // ---------- tiện ích ----------
 function withTx(fn) {
     raw.exec('BEGIN');
@@ -186,10 +231,14 @@ const qAddStake = raw.prepare(`INSERT INTO startup_stakes (startup_id, user_id, 
 const qNotice = raw.prepare('INSERT INTO startup_notice (user_id, text, created_at) VALUES (?, ?, ?)');
 const qSave = raw.prepare(`UPDATE startups SET status = ?, sold_shares = ?, vault = ?, stock = ?, price = ?, capital = ?,
     started_at = ?, ends_at = ?, last_tick = ?, last_payout = ?, frozen_at = ?, earned = ?, paid = ?, sold_units = ?,
-    burned = ?, closed_at = ?, mkt_price = ?, ref_price = ?, ref_at = ? WHERE id = ?`);
+    burned = ?, closed_at = ?, mkt_price = ?, ref_price = ?, ref_at = ?, goal = ?, shares = ?, offer_left = ?, offer_price = ?,
+    offer_public_at = ?, offer_ends = ?, last_offer = ?,
+    last_voyage = ?, last_result = ?, trips = ?, wins = ? WHERE id = ?`);
 
 const save = (s) => qSave.run(s.status, s.sold_shares, s.vault, s.stock, s.price, s.capital, s.started_at, s.ends_at,
-    s.last_tick, s.last_payout, s.frozen_at, s.earned, s.paid, s.sold_units, s.burned, s.closed_at, s.mkt_price, s.ref_price, s.ref_at, s.id);
+    s.last_tick, s.last_payout, s.frozen_at, s.earned, s.paid, s.sold_units, s.burned, s.closed_at, s.mkt_price, s.ref_price, s.ref_at,
+    s.goal, s.shares, s.offer_left, s.offer_price, s.offer_public_at, s.offer_ends, s.last_offer,
+    s.last_voyage, s.last_result, s.trips, s.wins, s.id);
 
 const holders = (id) => qHolders.all(id);
 const stakeOf = (id, uid) => qStake.get(id, uid)?.shares ?? 0;
@@ -209,7 +258,7 @@ function takeNotices(uid, limit = 8) {
 }
 
 // ---------- số liệu suy ra ----------
-const sharePrice = (s) => s.goal / cfg.SHARES;
+const sharePrice = (s) => s.goal / s.shares;
 const unitsPerHour = (s) => Math.max(1, Math.floor(s.goal / cfg.CAP_DIV));
 const stockMax = (s) => unitsPerHour(s) * cfg.STOCK_HOURS;
 const upkeepPerHour = (s) => Math.max(1, Math.round((s.goal * cfg.UPKEEP_RATE) / 24));
@@ -247,24 +296,25 @@ function liquidate(s, now, status) {
     let out = 0;
     const give = (h, amt) => {
         if (amt > 0) { addEira(h.user_id, amt); out += amt; }
-        const put = h.shares * price;
+        const put = Math.floor(h.shares * price);
         const word = status === 'closed' ? 'kết thúc' : 'phá sản';
         const diff = amt - put;
         notify(h.user_id, `Dự án **${s.name}** (#${s.id}) đã ${word}. Bạn nhận **${num(amt)}** Eira trên số vốn ${num(put)} ` +
             `(${diff >= 0 ? 'lãi' : 'lỗ'} ${num(Math.abs(diff))}).`, now);
     };
     if (L >= s.goal) {
-        for (const h of hs) give(h, Math.floor((L * h.shares) / cfg.SHARES));
+        for (const h of hs) give(h, Math.floor((L * h.shares) / s.shares));
     } else {
         const inv = hs.filter((h) => h.user_id !== s.owner_id);
         const invShares = inv.reduce((a, h) => a + h.shares, 0);
-        const invPool = Math.min(L, invShares * price);
+        const invPool = Math.floor(Math.min(L, invShares * price));
         for (const h of inv) give(h, invShares ? Math.floor((invPool * h.shares) / invShares) : 0);
         for (const h of hs.filter((x) => x.user_id === s.owner_id)) give(h, L - invPool);
     }
     s.burned += L - out;       // phần dư do làm tròn bị đốt, để bảng cân đối khớp tuyệt đối
     s.vault = 0;
     s.stock = 0;
+    clearOffer(s);
     s.status = status;
     s.closed_at = now;
     refundBids(s, now, `Dự án **${s.name}** (#${s.id}) đã ${status === 'closed' ? 'kết thúc' : 'phá sản'}.`);
@@ -275,9 +325,10 @@ function liquidate(s, now, status) {
 function launch(s, now) {
     s.status = 'active';
     s.started_at = now;
-    s.ends_at = now + cfg.LIFE_MS;
+    s.ends_at = cfg.LIFE_MS ? now + cfg.LIFE_MS : Number.MAX_SAFE_INTEGER;
     s.last_tick = now;
     s.last_payout = now;
+    s.last_voyage = now;
     s.capital = s.goal;
     s.mkt_price = s.ref_price = Math.max(1, Math.round(sharePrice(s)));
     s.ref_at = now;
@@ -292,9 +343,9 @@ function payout(s, te) {
     const pay = Math.floor(Math.min(profit, s.vault - minCash));
     if (pay <= 0) return;
     const tax = Math.floor(pay * cfg.TAX);
-    const per = Math.floor((pay - tax) / cfg.SHARES);
+    const per = Math.floor((pay - tax) / s.shares);
     if (per < 1) return;
-    const out = per * cfg.SHARES;
+    const out = per * s.shares;
     s.vault -= out + tax;
     s.burned += tax;
     s.paid += out;
@@ -305,7 +356,21 @@ function payout(s, te) {
 }
 
 // Một giờ hoạt động của xưởng: hao hụt kho, phí vận hành, sản xuất, chia lãi (nếu đến kỳ), kiểm tra sức khỏe
-function hourStep(s, te) {
+// Một chuyến đi: quay thắng / thua, cộng trừ thẳng vào kho
+function voyage(s, te) {
+    const r = SHIP.ROUTES[s.fam];
+    const won = randomInt(100) < r.winPct;
+    const amount = Math.floor((s.goal * (won ? r.win : r.lose)) / 10_000);
+    const delta = won ? amount : -Math.min(s.vault, amount);
+    s.vault += delta;
+    s.burned -= delta;
+    s.last_voyage = te;
+    s.last_result = delta;
+    s.trips += 1;
+    if (won) s.wins += 1;
+}
+
+function workshopStep(s, te) {
     if (s.stock > 0) s.stock -= Math.min(s.stock, Math.ceil(s.stock * cfg.DECAY));
     const up = Math.min(s.vault, upkeepPerHour(s));
     s.vault -= up; s.burned += up;
@@ -316,13 +381,19 @@ function hourStep(s, te) {
         const n = Math.max(0, Math.min(unitsPerHour(s), room, afford));
         s.vault -= n * cfg.UNIT_COST; s.burned += n * cfg.UNIT_COST; s.stock += n;
     }
+}
 
-    if (te - s.last_payout >= cfg.PAYOUT_MS) payout(s, te);
+function hourStep(s, te) {
+    if (!isShip(s)) workshopStep(s, te);
+    else if (te - s.last_voyage >= SHIP.VOYAGE_MS) voyage(s, te);
+
+    if (te - s.last_payout >= cfg.PAYOUT_MS && te >= s.offer_ends) payout(s, te);   // đang phát hành thì hoãn chia
     raw.prepare('INSERT OR REPLACE INTO startup_snaps (startup_id, at, anchor) VALUES (?, ?, ?)').run(s.id, te, anchorPrice(s));
 
     if (health(s) < cfg.FREEZE_RATIO) {
         s.status = 'frozen';
         s.frozen_at = te;
+        clearOffer(s);
         notifyAll(s, `🧊 Dự án **${s.name}** (#${s.id}) lỗ nặng nên bị **đóng băng** (giá trị còn ${Math.round(health(s) * 100)}% vốn). ` +
             `Chủ cần bơm thêm vốn trong ${Math.round(cfg.GRACE_MS / HOUR)} giờ, nếu không dự án sẽ phá sản.`, te);
     }
@@ -347,6 +418,7 @@ function advance(s, now) {
         if (s.status === 'active' && now >= s.ends_at) liquidate(s, now, 'closed');
     }
     if (s.status === 'frozen' && (now >= s.frozen_at + cfg.GRACE_MS || now >= s.ends_at)) liquidate(s, now, 'bankrupt');
+    if (s.offer_ends && now >= s.offer_ends) clearOffer(s);
     rollMarket(s, now);
     expireOrders(s, now);
 }
@@ -369,7 +441,9 @@ function create(ownerId, { name, goal, fam, ownerShares }, now = Date.now(), { d
         const clean = cleanName(name);
         if (!clean) return { ok: false, reason: 'name' };
         if (!Number.isSafeInteger(goal) || goal < cfg.MIN_GOAL || goal > cfg.MAX_GOAL || goal % cfg.GOAL_STEP !== 0) return { ok: false, reason: 'goal' };
-        const family = M.famOf(fam);
+        const ship = Object.hasOwn(SHIP.ROUTES, fam);
+        if (ship && goal > SHIP.MAX_GOAL) return { ok: false, reason: 'shipgoal', max: SHIP.MAX_GOAL };
+        const family = ship ? { key: fam, title: SHIP.ROUTES[fam].title } : M.famOf(fam);
         if (!family) return { ok: false, reason: 'fam' };
         const [minS, maxS] = ownerShareRange();
         if (!Number.isInteger(ownerShares) || ownerShares < minS || ownerShares > maxS) return { ok: false, reason: 'oshares', min: minS, max: maxS };
@@ -395,7 +469,13 @@ function create(ownerId, { name, goal, fam, ownerShares }, now = Date.now(), { d
             .run(ownerId, clean, fam, goal, goal, ownerShares, stake, defaultPrice(), now, now + cfg.FUND_MS, fee);
         const id = Number(res.lastInsertRowid);
         qAddStake.run(id, ownerId, ownerShares);
-        return { ok: true, id, ...info, fundEnds: now + cfg.FUND_MS };
+        const launched = ownerShares === cfg.SHARES;     // chủ gánh đủ 100% vốn: chạy luôn
+        if (launched) {
+            const s = qGet.get(id);
+            launch(s, now);
+            save(s);
+        }
+        return { ok: true, id, ...info, launched, fundEnds: now + cfg.FUND_MS };
     });
 }
 
@@ -446,6 +526,7 @@ function buy(userId, id, qty, now = Date.now()) {
         const o = open(id, now);
         if (!o) return { ok: false, reason: 'none' };
         const { s, done } = o;
+        if (isShip(s)) return done({ ok: false, reason: 'noshop' });
         if (s.status !== 'active') return done({ ok: false, reason: 'notactive', status: s.status });
         if (!Number.isInteger(qty) || qty < 1) return done({ ok: false, reason: 'qty' });
         if (qty > cfg.MAX_BUY) return done({ ok: false, reason: 'max', max: cfg.MAX_BUY });
@@ -470,6 +551,7 @@ function setPrice(ownerId, id, price, now = Date.now()) {
         const { s, done } = o;
         if (s.owner_id !== ownerId) return done({ ok: false, reason: 'owner' });
         if (!LIVE.includes(s.status)) return done({ ok: false, reason: 'ended' });
+        if (isShip(s)) return done({ ok: false, reason: 'noshop' });
         const [lo, hi] = priceRange();
         if (!Number.isInteger(price) || price < lo || price > hi) return done({ ok: false, reason: 'range', lo, hi });
         s.price = price;
@@ -509,7 +591,7 @@ function topUp(ownerId, id, amount, now = Date.now()) {
 //                    và luôn nằm trong ANCHOR_LO_PCT..ANCHOR_HI_PCT của giá neo (xung đột thì giá neo thắng).
 //   Khớp lệnh      = ưu tiên giá tốt nhất, cùng giá thì ai đặt trước khớp trước. Giá khớp là giá của lệnh ĐÃ NẰM SẴN.
 //   Chủ dự án không được bán cổ phần (khóa tới khi kết thúc). Cổ phần mới mua bị khóa LOCK_MS.
-const anchorPrice = (s) => Math.max(1, Math.floor(bookValue(s) / cfg.SHARES));
+const anchorPrice = (s) => Math.max(1, Math.floor(bookValue(s) / s.shares));
 
 function priceBand(s) {
     const anchor = anchorPrice(s);
@@ -537,7 +619,7 @@ const pendingBidShares = (id, uid) => raw.prepare('SELECT COALESCE(SUM(shares), 
 const orderCount = (uid) => raw.prepare('SELECT COUNT(*) AS c FROM startup_listings WHERE seller_id = ?').get(uid).c
     + raw.prepare('SELECT COUNT(*) AS c FROM startup_bids WHERE buyer_id = ?').get(uid).c;
 const levelOk = (uid) => getUser(uid).rod_level >= cfg.MARKET_MIN_ROD;
-const buyerCap = (s, uid) => (uid === s.owner_id ? ownerShareRange()[1] : investorCap());
+const buyerCap = (s, uid) => Math.floor((s.shares * (uid === s.owner_id ? cfg.OWNER_MAX_PCT : cfg.INVESTOR_MAX_PCT)) / 100);
 
 function consumeListing(id, left) {
     if (left > 0) raw.prepare('UPDATE startup_listings SET shares = ? WHERE id = ?').run(left, id);
@@ -775,7 +857,7 @@ function marketBoard(userId, limit = 200, now = Date.now()) {
             row.band = band;
             row.change = s.ref_price ? row.price / s.ref_price - 1 : 0;
             row.ask = askQ.get(s.id, band.lo, band.hi) || null;
-            idx += row.price / (s.goal / cfg.SHARES);
+            idx += row.price / sharePrice(s);
             idxN++;
         }
         out.push(row);
@@ -808,6 +890,111 @@ function chartData(id, userId, now = Date.now()) {
                 orders: myOrders(userId).filter((x) => x.startup_id === id),
             },
         };
+    });
+}
+
+// ================= PHÁT HÀNH THÊM & ĐÓNG DỰ ÁN =================
+// Phát hành thêm: chia hết lời đang chia được, rồi bán cổ phần MỚI với giá = giá trị sổ sách / số cổ phần.
+// Tiền vào kho dự án, vốn (goal, capital) tăng tương ứng nên xưởng sản xuất được nhiều hơn.
+// Mua được bao nhiêu phát hành bấy nhiêu. Trong thời gian phát hành không chia cổ tức.
+function clearOffer(s) {
+    s.offer_left = 0; s.offer_price = 0; s.offer_public_at = 0; s.offer_ends = 0;
+    raw.prepare('DELETE FROM startup_rights WHERE startup_id = ?').run(s.id);
+}
+
+// Số cổ phần tối đa một đợt: theo ISSUE_MAX_PCT, chủ không bị pha loãng dưới OWNER_MIN_PCT, vốn không vượt MAX_GOAL
+function issueMax(s, price) {
+    const byPct = Math.floor((s.shares * cfg.ISSUE_MAX_PCT) / 100);
+    const byOwner = Math.floor((stakeOf(s.id, s.owner_id) * 100) / cfg.OWNER_MIN_PCT) - s.shares;
+    const byGoal = Math.floor(((isShip(s) ? SHIP.MAX_GOAL : cfg.MAX_GOAL) - s.goal) / price);
+    return Math.max(0, Math.min(byPct, byOwner, byGoal));
+}
+
+function openOffer(ownerId, id, n, now = Date.now(), { dryRun = false } = {}) {
+    return withTx(() => {
+        const o = open(id, now);
+        if (!o) return { ok: false, reason: 'none' };
+        const { s, done } = o;
+        if (s.owner_id !== ownerId) return done({ ok: false, reason: 'owner' });
+        if (s.status !== 'active') return done({ ok: false, reason: 'notactive' });
+        if (s.offer_left > 0) return done({ ok: false, reason: 'open', ends: s.offer_ends });
+        const readyAt = Math.max(s.started_at + cfg.ISSUE_MIN_AGE_MS, s.last_offer ? s.last_offer + cfg.ISSUE_GAP_MS : 0);
+        if (now < readyAt) return done({ ok: false, reason: 'wait', readyAt });
+        if (!dryRun) payout(s, now);    // chia lời cũ trước để người mới không hưởng
+        const price = Math.max(1, Math.ceil(bookValue(s) / s.shares));
+        const max = issueMax(s, price);
+        if (!Number.isInteger(n) || n < 1 || n > max) return done({ ok: false, reason: 'qty', max });
+        const others = holders(id).some((h) => h.user_id !== s.owner_id);
+        const publicAt = others ? now + cfg.ISSUE_PRIORITY_MS : now;
+        const info = { ok: true, id, name: s.name, n, price, total: n * price, publicAt, ends: publicAt + cfg.ISSUE_PUBLIC_MS };
+        if (dryRun) return done(info);
+
+        clearOffer(s);
+        s.offer_left = n; s.offer_price = price; s.offer_public_at = publicAt; s.offer_ends = info.ends; s.last_offer = now;
+        const ins = raw.prepare('INSERT INTO startup_rights (startup_id, user_id, shares) VALUES (?, ?, ?)');
+        for (const h of holders(id)) {
+            const right = Math.floor((n * h.shares) / s.shares);
+            if (right > 0) ins.run(id, h.user_id, right);
+        }
+        notifyAll(s, `📣 Dự án **${s.name}** (#${s.id}) phát hành thêm **${n}** cổ phần giá ${num(price)}. ` +
+            `Mua bằng \`estartup muathem ${s.id} <số>\`.${others ? ` Cổ đông cũ được mua trước ${Math.round(cfg.ISSUE_PRIORITY_MS / HOUR)} giờ.` : ''}`, now);
+        return done(info);
+    });
+}
+
+function buyOffer(userId, id, n, now = Date.now(), { dryRun = false } = {}) {
+    return withTx(() => {
+        const o = open(id, now);
+        if (!o) return { ok: false, reason: 'none' };
+        const { s, done } = o;
+        if (s.status !== 'active' || s.offer_left <= 0) return done({ ok: false, reason: 'nooffer' });
+        if (!levelOk(userId)) return done({ ok: false, reason: 'level', need: cfg.MARKET_MIN_ROD });
+        if (!Number.isInteger(n) || n < 1) return done({ ok: false, reason: 'qty' });
+        if (n > s.offer_left) return done({ ok: false, reason: 'left', left: s.offer_left });
+        const priority = now < s.offer_public_at;
+        const right = raw.prepare('SELECT shares FROM startup_rights WHERE startup_id = ? AND user_id = ?').get(id, userId)?.shares ?? 0;
+        if (priority) {
+            if (n > right) return done({ ok: false, reason: 'right', right, publicAt: s.offer_public_at });
+        } else {
+            // sau giai đoạn ưu tiên: giới hạn % tính trên tổng cổ phần sau khi mua
+            const pct = userId === s.owner_id ? cfg.OWNER_MAX_PCT : cfg.INVESTOR_MAX_PCT;
+            const cap = Math.floor(((s.shares + n) * pct) / 100);
+            const have = stakeOf(id, userId) + pendingBidShares(id, userId);
+            if (have + n > cap) return done({ ok: false, reason: 'cap', cap, have });
+        }
+        const cost = n * s.offer_price;
+        if (dryRun) return done({ ok: true, name: s.name, n, price: s.offer_price, cost });
+        if (!spend(userId, cost)) return done({ ok: false, reason: 'money', cost });
+
+        qAddStake.run(id, userId, n);
+        raw.prepare('INSERT INTO startup_lots (startup_id, user_id, shares, unlock_at) VALUES (?, ?, ?, ?)').run(id, userId, n, now + cfg.LOCK_MS);
+        if (priority) raw.prepare('UPDATE startup_rights SET shares = shares - ? WHERE startup_id = ? AND user_id = ?').run(n, id, userId);
+        s.shares += n;
+        s.sold_shares += n;
+        s.vault += cost;
+        s.goal += cost;
+        s.capital += cost;
+        s.offer_left -= n;
+        const price = s.offer_price;
+        if (s.offer_left === 0) clearOffer(s);
+        return done({ ok: true, name: s.name, n, price, cost, have: stakeOf(id, userId), shares: s.shares });
+    });
+}
+
+// Chủ tự đóng dự án: chia tiền trong kho theo luật tất toán, hàng tồn bị hủy
+function closeProject(ownerId, id, now = Date.now(), { dryRun = false } = {}) {
+    return withTx(() => {
+        const o = open(id, now);
+        if (!o) return { ok: false, reason: 'none' };
+        const { s, done } = o;
+        if (s.owner_id !== ownerId) return done({ ok: false, reason: 'owner' });
+        if (s.status !== 'active' && s.status !== 'frozen') return done({ ok: false, reason: 'notrunning' });
+        if (s.offer_left > 0) return done({ ok: false, reason: 'offer', ends: s.offer_ends });
+        const readyAt = s.started_at + cfg.CLOSE_MIN_AGE_MS;
+        if (now < readyAt) return done({ ok: false, reason: 'wait', readyAt });
+        const info = { ok: true, name: s.name, vault: s.vault, stock: s.stock };
+        if (!dryRun) liquidate(s, now, 'closed');
+        return done(info);
     });
 }
 
@@ -864,8 +1051,8 @@ function startSweeper() {
 }
 
 module.exports = {
-    cfg, LIVE, HOUR, DAY,
-    create, invest, cancel, buy, setPrice, topUp,
+    cfg, SHIP, isShip, LIVE, HOUR, DAY,
+    create, invest, cancel, buy, setPrice, topUp, openOffer, buyOffer, closeProject,
     getView, listLive, myStartups, ownerProject, takeNotices, sweep, startSweeper,
     marketBuy, placeBid, listShares, cancelOrders, cancelListings: cancelOrders, marketBoard, myOrders, myListings: myOrders, chartData, priceBand, anchorPrice,
     sharePrice, unitsPerHour, stockMax, upkeepPerHour, bookValue, health, priceRange, defaultPrice, ownerShareRange, investorCap, cleanName,
