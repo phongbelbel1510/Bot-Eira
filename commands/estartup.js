@@ -83,14 +83,14 @@ function projectLines(v) {
         if (ship) {
             const last = v.trips ? `${v.last_result >= 0 ? 'thắng +' : 'thua −'}${num(Math.abs(v.last_result))}` : 'chưa có';
             lines.push(
-                `💰 Kho tiền: **${eira(v.vault)}**`,
+                `<a:eira_coin:1574962469946925106> Kho tiền: **${eira(v.vault)}**`,
                 `⛵ Chuyến vừa rồi: **${last}** · đã đi ${num(v.trips)} chuyến, thắng ${num(v.wins)}`,
                 `🎲 Mỗi ${st.SHIP.VOYAGE_MS / st.HOUR} giờ một chuyến: ${routeText(st.SHIP.ROUTES[v.fam])}`,
                 `📊 Giá trị sổ sách: ${eira(v.book)} ${bar(v.health)} **${pct(v.health)}** vốn gốc · cổ tức đã chia ${eira(v.paid)}`,
             );
         } else {
             lines.push(
-                `💰 Kho tiền: **${eira(v.vault)}** · 📦 Hàng tồn: **${num(v.stock)}**/${num(v.stockMax)} (sản xuất tối đa ${num(v.perHour)}/giờ)`,
+                `<a:eira_coin:1574962469946925106> Kho tiền: **${eira(v.vault)}** · 📦 Hàng tồn: **${num(v.stock)}**/${num(v.stockMax)} (sản xuất tối đa ${num(v.perHour)}/giờ)`,
                 `🏷️ Giá bán: **${num(v.price)}**/món (${cmpBot(v.price)})`,
                 `📊 Giá trị sổ sách: ${eira(v.book)} ${bar(v.health)} **${pct(v.health)}** vốn gốc`,
                 `🧾 Đã bán ${num(v.sold_units)} món · doanh thu ${eira(v.earned)} · cổ tức đã chia ${eira(v.paid)}`,
@@ -177,7 +177,7 @@ function shipPayload(uid, only = null) {
     if (v && st.isShip(v)) {
         lines.push(
             `${STATUS[v.status]} · **#${v.id} ${v.name}** · ${kindName(v.fam)}`,
-            `💰 Kho: **${eira(v.vault)}**`,
+            `<a:eira_coin:1574962469946925106> Kho: **${eira(v.vault)}**`,
         );
         if (v.status !== 'funding') {
             lines.push(

@@ -37,7 +37,7 @@ function pickView(id, session, note) {
     const bal = getUser(id).eira;
     const lines = [];
     if (note) lines.push(note, '');
-    lines.push(`Cược **${num(session.bet)}** Eira. Chọn màu để quay:`, oddsText(), '', `💰 Số dư: ${eira(bal)}`);
+    lines.push(`Cược **${num(session.bet)}** Eira. Chọn màu để quay:`, oddsText(), '', `<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     const embed = new EmbedBuilder().setColor(0x9b59b6).setTitle('🎡 Đen đỏ xanh lá').setDescription(lines.join('\n'));
     return { embeds: [embed], components: [colorRow(session.bet, bal)] };
 }
@@ -57,7 +57,7 @@ function resultView(id, session, spin) {
         ? `🎉 Ra **${label(spin.slotColor)}**, bạn trúng! ×${roulette.PAYOUT[spin.color]} → **+${num(spin.net)}** Eira`
         : `💔 Ra **${label(spin.slotColor)}**, bạn đặt ${label(spin.color)} → **−${num(-spin.net)}** Eira`;
     const embed = new EmbedBuilder().setColor(win ? (spin.color === 'green' ? 0xf1c40f : 0x2ecc71) : 0xe74c3c).setTitle(titleOf(session, spin))
-        .setDescription(`${roulette.strip(spin.centers[spin.centers.length - 1])}\n\n${text}\n💰 Số dư: ${eira(bal)}`);
+        .setDescription(`${roulette.strip(spin.centers[spin.centers.length - 1])}\n\n${text}\n<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     return { embeds: [embed], components: [colorRow(session.bet, bal)] };
 }
 

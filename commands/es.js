@@ -51,7 +51,7 @@ function resultView(id, session, spin) {
         color = 0x2ecc71;
     }
     const embed = new EmbedBuilder().setColor(color).setTitle(titleOf(session.bet))
-        .setDescription(`${slot.line(spin.symbols)}\n\n${text}\n💰 Số dư: ${eira(bal)}`);
+        .setDescription(`${slot.line(spin.symbols)}\n\n${text}\n<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     return { embeds: [embed], components: [againRow(session.bet, bal)] };
 }
 

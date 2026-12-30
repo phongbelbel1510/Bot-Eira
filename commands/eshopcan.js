@@ -10,6 +10,9 @@ module.exports = {
     async run(msg, args) {
         const id = msg.author.id;
 
+        // eshopcan <1-4> <số|max>  ->  mua (dùng chung với emua)
+        if (args.length) return require('./emua').run(msg, args);
+
         // eshopcan  ->  xem cửa hàng
         if (!args.length) {
             const lines = FAMILIES.map((f, i) =>

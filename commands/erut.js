@@ -25,6 +25,6 @@ module.exports = {
 
         const r = bank.withdraw(id, amount);
         if (!r.ok) return msg.reply('Không rút được, thử lại nhé.');
-        return msg.reply(`💰 Đã rút **${num(r.amount)}** Eira từ két sắt về ví.\n🏦 Két sắt: **${num(r.bank.balance)}** / ${num(r.bank.capacity)} (${pct(r.bank)}%) · 💰 Ví: ${eira(r.wallet)}`);
+        return msg.reply(`<a:eira_coin:1574962469946925106> Đã rút **${num(r.amount)}** Eira từ két sắt về ví.\n🏦 Két sắt: **${num(r.bank.balance)}** / ${num(r.bank.capacity)} (${pct(r.bank)}%) · <a:eira_coin:1574962469946925106> Ví: ${eira(r.wallet)}`);
     },
 };

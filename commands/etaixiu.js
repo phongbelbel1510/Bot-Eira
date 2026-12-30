@@ -35,7 +35,7 @@ function pickView(id, session, note) {
     const lines = [];
     if (note) lines.push(note, '');
     lines.push(`Cược **${num(session.bet)}** Eira. Chọn cửa để lắc:`,
-        `${sideLabel('tai')} (tổng 11–17) · ${sideLabel('xiu')} (tổng 4–10) · thắng ×2 · bộ ba nhà cái ăn`, '', `💰 Số dư: ${eira(bal)}`);
+        `${sideLabel('tai')} (tổng 11–17) · ${sideLabel('xiu')} (tổng 4–10) · thắng ×2 · bộ ba nhà cái ăn`, '', `<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     const embed = new EmbedBuilder().setColor(0xe67e22).setTitle('🎲 Tài Xỉu').setDescription(lines.join('\n'));
     return { embeds: [embed], components: [sideRow(session.bet, bal)] };
 }
@@ -68,7 +68,7 @@ function resultView(id, session, r) {
         line2 = `💔 Bạn đặt ${sideLabel(r.side)}, thua **−${num(-r.net)}** Eira`;
         color = 0xe74c3c;
     }
-    const embed = new EmbedBuilder().setColor(color).setTitle(titleOf(session, r)).setDescription(`${line1}\n\n${line2}\n💰 Số dư: ${eira(bal)}`);
+    const embed = new EmbedBuilder().setColor(color).setTitle(titleOf(session, r)).setDescription(`${line1}\n\n${line2}\n<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     return { embeds: [embed], components: [sideRow(session.bet, bal)] };
 }
 

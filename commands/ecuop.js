@@ -27,6 +27,7 @@ function helpEmbed(id) {
             ...(c.JAIL_MS > 0 ? [`• Bị bắt mà không đủ tiền đền thì bị giam thêm ${fmtWait(c.JAIL_MS)}.`] : []),
             `• Không nhắm lại cùng một người trong ${Math.round(c.SAME_TARGET_MS / 60000)} phút.`,
             `• Ví nạn nhân cần ít nhất ${num(c.MIN_VICTIM)} Eira.`,
+            `• Ví của bạn cần ít nhất ${num(c.MIN_ROBBER)} Eira. Số tiền cướp được tối đa gấp ${1 / c.FINE_RATIO} lần số đang có trong ví.`,
             '',
             left > 0 ? `⏳ Bạn có thể ra tay lần nữa sau **${fmtWait(left)}**.` : '✅ Bạn đang sẵn sàng ra tay.',
         ].join('\n'));
@@ -51,6 +52,7 @@ module.exports = {
                 case 'cooldown': return msg.reply(`⏳ Bạn vừa ra tay, phải nấp một lúc đã. Chờ **${fmtWait(r.wait)}** nữa.`);
                 case 'same': return msg.reply(`👀 Bạn vừa nhắm <@${vid}> rồi, đợi **${fmtWait(r.wait)}** nữa hoặc chọn người khác.`);
                 case 'victim_poor': return msg.reply(`<@${vid}> không có mấy tiền trong ví, không đáng để cướp. (Tiền trong két sắt thì không cướp được.)`);
+                case 'robber_poor': return msg.reply(`Ví của bạn cần ít nhất **${num(rob.cfg.MIN_ROBBER)}** Eira mới được ra tay (để có tiền đền nếu bị bắt).`);
                 default: return msg.reply('Không ra tay được lúc này, thử lại nhé.');
             }
         }

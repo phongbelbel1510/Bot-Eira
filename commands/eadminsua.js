@@ -56,14 +56,14 @@ module.exports = {
             const next = sub === 'them' ? before.eira + n : sub === 'tru' ? Math.max(0, before.eira - n) : n;
             if (!Number.isSafeInteger(next)) return reply('Số tiền quá lớn.');
             setWallet(next);
-            note = `💰 Ví: ${eira(before.eira)} → ${eira(next)}`;
+            note = `<a:eira_coin:1574962469946925106> Ví: ${eira(before.eira)} → ${eira(next)}`;
         } else if (sub === 'random') {
             const a = parseAmount(rest[1]);
             const b = parseAmount(rest[2]);
             if (a === null || b === null || a > b || a < 1) return reply('Dùng: `eadminsua @người random <min> <max>` (vd `random 1k 50k`)');
             const n = crypto.randomInt(a, b + 1);
             setWallet(before.eira + n);
-            note = `🎲 Cộng ngẫu nhiên **${num(n)}** Eira\n💰 Ví: ${eira(before.eira)} → ${eira(before.eira + n)}`;
+            note = `🎲 Cộng ngẫu nhiên **${num(n)}** Eira\n<a:eira_coin:1574962469946925106> Ví: ${eira(before.eira)} → ${eira(before.eira + n)}`;
         } else if (sub === 'can') {
             const arg = (rest[1] || '').toLowerCase();
             let lv;

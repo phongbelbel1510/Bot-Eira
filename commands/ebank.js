@@ -10,7 +10,7 @@ const { eira, num } = require('../utils/format');
 
 const bar = (ratio, n = 12) => { const k = Math.min(n, Math.round(ratio * n)); return '▰'.repeat(k) + '▱'.repeat(n - k); };
 const pct = (b) => (b.capacity ? Math.floor((b.balance / b.capacity) * 100) : 0);
-const statusLine = (b, wallet) => `🏦 Két sắt: **${num(b.balance)}** / ${num(b.capacity)} (${pct(b)}%) · 💰 Ví: ${eira(wallet)}`;
+const statusLine = (b, wallet) => `🏦 Két sắt: **${num(b.balance)}** / ${num(b.capacity)} (${pct(b)}%) · <a:eira_coin:1574962469946925106> Ví: ${eira(wallet)}`;
 
 module.exports = {
     name: 'bank',
@@ -28,7 +28,7 @@ module.exports = {
                     `🏦 Trong két: **${eira(b.balance)}**`,
                     `${bar(b.balance / b.capacity)} ${num(b.balance)} / ${num(b.capacity)} (${pct(b)}%)`,
                     `Còn chứa thêm được: **${num(b.free)}** Eira`,
-                    `💰 Trong ví: ${eira(u.eira)}`,
+                    `<a:eira_coin:1574962469946925106> Trong ví: ${eira(u.eira)}`,
                     '',
                     'Tiền trong két sắt **không bị trộm**, chỉ tiền trong ví mới có thể mất.',
                     'Gửi: `ebank <số|half|all>` (VD: `ebank 50000`, `ebank 5k`, `ebank all`)',

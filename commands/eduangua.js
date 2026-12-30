@@ -99,7 +99,7 @@ function pickView(id, session, note) {
     const bal = getUser(id).eira;
     const lines = [];
     if (note) lines.push(note, '');
-    lines.push(`Cược **${num(session.bet)}** Eira. Chọn ngựa bạn tin sẽ về nhất:`, lineup(), '', `💰 Số dư: ${eira(bal)}`);
+    lines.push(`Cược **${num(session.bet)}** Eira. Chọn ngựa bạn tin sẽ về nhất:`, lineup(), '', `<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     const embed = new EmbedBuilder().setColor(0x8e5a2b).setTitle('🏇 Đua ngựa').setDescription(lines.join('\n'));
     return { embeds: [embed], components: [pickRow(session.bet, bal)] };
 }
@@ -121,7 +121,7 @@ function resultView(id, session, race) {
         ? `🎉 ${label(race.winner)} về nhất! ${multText(race.pick)} → **+${num(race.net)}** Eira`
         : `💔 ${label(race.winner)} về nhất, bạn đặt ${label(race.pick)} → **−${num(-race.net)}** Eira`;
     const embed = new EmbedBuilder().setColor(win ? (race.pick === 3 ? 0xf1c40f : 0x2ecc71) : 0xe74c3c).setTitle(titleOf(session, race))
-        .setDescription(`${trackText(race.frames[horse.FRAMES], race.pick)}\n\n${ranking}\n\n${text}\n💰 Số dư: ${eira(bal)}`);
+        .setDescription(`${trackText(race.frames[horse.FRAMES], race.pick)}\n\n${ranking}\n\n${text}\n<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     return { embeds: [embed], components: [pickRow(session.bet, bal)] };
 }
 

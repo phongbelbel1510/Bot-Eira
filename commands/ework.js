@@ -30,7 +30,7 @@ function progressLine(s) {
 
 // Kết quả của một ca vừa làm
 function resultPayload(r) {
-    const lines = [`Bạn đã ${r.task.did}.`, `💰 **+${num(r.wage)}** Eira · ${levelLabel(r.beforeIndex)}`];
+    const lines = [`Bạn đã ${r.task.did}.`, `<a:eira_coin:1574962469946925106> **+${num(r.wage)}** Eira · ${levelLabel(r.beforeIndex)}`];
     if (r.promoted) {
         const more = r.levelsGained > 1 ? ` (lên ${r.levelsGained} cấp một lúc)` : '';
         lines.push('', `🎉 **LÊN CẤP!** Bạn lên **${levelLabel(r.levelIndex)}**${more}, lương mỗi ca ${range(r.before)} → **${range(r.level)}** Eira.`);

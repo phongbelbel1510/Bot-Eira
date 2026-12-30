@@ -58,6 +58,12 @@ function withTx(fn) {
 }
 
 // ---------- bộ máy giá ----------
+// Khóa bí mật trộn vào hạt giống để người có mã nguồn không tính trước được giá.
+// Ưu tiên biến FUND_SEED; không đặt thì tạo ngẫu nhiên một lần và lưu trong database.
+raw.exec('CREATE TABLE IF NOT EXISTS bot_fund_secret (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)');
+raw.prepare('INSERT OR IGNORE INTO bot_fund_secret (id, value) VALUES (1, ?)').run(require('node:crypto').randomBytes(32).toString('hex'));
+const SECRET = process.env.FUND_SEED || raw.prepare('SELECT value FROM bot_fund_secret WHERE id = 1').get().value;
+
 function seedOf(str) {
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -74,7 +80,7 @@ function mulberry32(a) {
 
 // Một bước của giờ `hour`: trả về { r: mức thay đổi của giá, event: tin tức (hoặc null) }. Thuần túy, chỉ phụ thuộc (dự án, giờ).
 function stepOf(def, hour) {
-    const rng = mulberry32(seedOf(`${def.key}:${hour}`));
+    const rng = mulberry32(require('node:crypto').createHmac('sha256', SECRET).update(`${def.key}:${hour}`).digest().readUInt32LE(0));
     const u1 = Math.max(rng(), 1e-12), u2 = rng();
     const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     const muH = def.mu / 100 / 24;

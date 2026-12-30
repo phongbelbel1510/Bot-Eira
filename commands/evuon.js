@@ -112,7 +112,7 @@ function buildScreen(id, username, ui) {
 
     lines.push(f.level >= F.MAX_LEVEL ? `**Cấp vườn ${f.level}**/${F.MAX_LEVEL} · MAX`
         : `**Cấp vườn ${f.level}**/${F.MAX_LEVEL}  ${bar(f.xp, f.need)} ${num(f.xp)}/${num(f.need)} XP`);
-    lines.push(`💰 ${eira(u.eira)}`, '');
+    lines.push(`<a:eira_coin:1574962469946925106> ${eira(u.eira)}`, '');
 
     f.plots.forEach((p, i) => {
         if (!p) { lines.push(`⬜ **Ô ${i + 1}** · trống`); return; }

@@ -99,7 +99,7 @@ function view(id, round, note) {
     let color = 0x3498db;
     if (s.over) {
         const net = s.results.net;
-        lines.push('', `💰 Tổng: **${signed(net)}** Eira · Số dư: ${eira(bal)}`);
+        lines.push('', `<a:eira_coin:1574962469946925106> Tổng: **${signed(net)}** Eira · Số dư: ${eira(bal)}`);
         color = s.results.hands.some((h) => h.outcome === 'blackjack') ? 0xf1c40f : net > 0 ? 0x2ecc71 : net < 0 ? 0xe74c3c : 0x95a5a6;
     }
     const embed = new EmbedBuilder().setColor(color).setTitle(`🃏 Blackjack · cược ${num(staked)} Eira`).setDescription(lines.join('\n'));
@@ -111,7 +111,7 @@ function view(id, round, note) {
         row = new ActionRowBuilder().addComponents(
             btn('bj:hit', 'Rút', '🃏', ButtonStyle.Primary),
             btn('bj:stand', 'Dằn', '✋', ButtonStyle.Success),
-            btn('bj:double', 'Gấp đôi', '💰', ButtonStyle.Secondary, !lg.double),
+            btn('bj:double', 'Gấp đôi', '<a:eira_coin:1574962469946925106>', ButtonStyle.Secondary, !lg.double),
             btn('bj:split', 'Chia bài', '✂️', ButtonStyle.Secondary, !lg.split));
     } else {
         row = new ActionRowBuilder().addComponents(

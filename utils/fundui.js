@@ -41,7 +41,7 @@ function errorText(r) {
 }
 const buyText = (r) => `✅ Đã mua **${num(r.n)}** cổ phần ${r.def.emoji} **${r.def.name}** giá ${num(r.price)}/cp = ${eira(r.cost)} + phí ${num(r.fee)}. ` +
     `Bạn đang giữ ${num(r.held)} cổ phần.\n⚠️ Giá có thể giảm, và mua rồi bán liền tay sẽ lỗ vì phí ${D.BUY_FEE_PCT}% mỗi chiều.`;
-const sellText = (r) => `${r.pl >= 0 ? '💰' : '📉'} Đã bán **${num(r.n)}** cổ phần ${r.def.emoji} **${r.def.name}** giá ${num(r.price)}/cp = ${eira(r.gross)}, ` +
+const sellText = (r) => `${r.pl >= 0 ? '<a:eira_coin:1574962469946925106>' : '📉'} Đã bán **${num(r.n)}** cổ phần ${r.def.emoji} **${r.def.name}** giá ${num(r.price)}/cp = ${eira(r.gross)}, ` +
     `trừ phí ${num(r.fee)}, nhận **${num(r.net)}** Eira. ${r.pl >= 0 ? 'Lãi' : 'Lỗ'} **${num(Math.abs(r.pl))}** so với giá vốn.` +
     (r.left ? ` Còn ${num(r.left)} cổ phần.` : '');
 

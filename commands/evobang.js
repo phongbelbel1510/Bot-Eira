@@ -103,7 +103,7 @@ function view(id, round, note, pendingTile) {
             lines.push(`${head} ${x(ice.multiplier(g.step))} → nhận **${num(g.payout)}** Eira (lãi **+${num(g.payout - g.bet)}**)`);
             color = g.result === 'cross' ? 0xf1c40f : 0x2ecc71;
         }
-        lines.push(`💰 Số dư: ${eira(bal)}`);
+        lines.push(`<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     }
 
     const embed = new EmbedBuilder().setColor(color).setTitle(`🧊 Vỡ băng · cược ${num(g.bet)} Eira`).setDescription(lines.join('\n'));

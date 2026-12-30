@@ -13,6 +13,7 @@ const cfg = {
     JAIL_MS: 2 * 60 * 60 * 1000,        // không đủ tiền đền: chờ thêm chừng này (0 = tắt)
     SAME_TARGET_MS: 60 * 60 * 1000,     // không nhắm lại cùng một người trong chừng này
     MIN_VICTIM: 100,                    // ví nạn nhân phải có ít nhất chừng này
+    MIN_ROBBER: 1000,                   // ví kẻ cướp phải có ít nhất chừng này (để đền nếu bị bắt)
     LOOT_MIN_PCT: 1,                    // cướp ít nhất 1% ví nạn nhân
     LOOT_MAX_PCT: 40,                   // cướp tối đa 40% ví nạn nhân
     FINE_RATIO: 0.5,                    // bị bắt: đền 50% số tiền định cướp
@@ -62,10 +63,15 @@ function attempt(robberId, victimId, now = Date.now(), rng = (n) => crypto.rando
         const V = getUser(victimId).eira;
         if (V < cfg.MIN_VICTIM) return stop({ reason: 'victim_poor' });
 
+        if (R < cfg.MIN_ROBBER) return stop({ reason: 'robber_poor' });
+
         const outcome = pickOutcome(rng(100));
         const minLoot = Math.max(1, Math.floor((V * cfg.LOOT_MIN_PCT) / 100));
         const maxLoot = Math.max(minLoot, Math.floor((V * cfg.LOOT_MAX_PCT) / 100));
-        const intended = minLoot + rng(maxLoot - minLoot + 1);
+        // Không định cướp quá mức kẻ cướp đủ tiền đền
+        const cap = Math.floor(R / cfg.FINE_RATIO);
+        const lo = Math.min(minLoot, cap);
+        const intended = lo + rng(Math.min(maxLoot, cap) - lo + 1);
 
         let amount = 0;
         let jailed = false;

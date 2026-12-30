@@ -63,7 +63,7 @@ function pickView(id, round, note) {
     const bal = getUser(id).eira;
     const lines = [];
     if (note) lines.push(note, '');
-    lines.push(`Cược **${num(round.bet)}** Eira. Chọn số bom (bom càng nhiều thưởng càng lớn):`, multTable(), '', `💰 Số dư: ${eira(bal)}`);
+    lines.push(`Cược **${num(round.bet)}** Eira. Chọn số bom (bom càng nhiều thưởng càng lớn):`, multTable(), '', `<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     const embed = new EmbedBuilder().setColor(0x9b59b6).setTitle('💣 Mine').setDescription(lines.join('\n'));
     const rows = [];
     for (let r = 0; r < 2; r++) {
@@ -107,11 +107,11 @@ function view(id, round, note) {
             lines.push(`⏰ Hết thời gian khi chưa mở ô nào, đã hoàn lại cược **${num(g.bet)}** Eira.`);
             color = 0x95a5a6;
         } else {
-            const head = g.result === 'clear' ? '🏆 **Mở hết ô an toàn!**' : '💰 **Rút tiền!**';
+            const head = g.result === 'clear' ? '🏆 **Mở hết ô an toàn!**' : '<a:eira_coin:1574962469946925106> **Rút tiền!**';
             lines.push(`${head} ${x(mn.multiplier(g.mines, k))} → nhận **${num(g.payout)}** Eira (lãi **+${num(g.payout - g.bet)}**)`);
             color = g.result === 'clear' ? 0xf1c40f : 0x2ecc71;
         }
-        lines.push(`💰 Số dư: ${eira(bal)}`);
+        lines.push(`<a:eira_coin:1574962469946925106> Số dư: ${eira(bal)}`);
     }
 
     const embed = new EmbedBuilder().setColor(color).setTitle(`💣 Mine · ${g.mines} bom · cược ${num(g.bet)} Eira`).setDescription(lines.join('\n'));
@@ -123,7 +123,7 @@ function view(id, round, note) {
     }
     const ctl = new ActionRowBuilder();
     if (!g.over) {
-        ctl.addComponents(new ButtonBuilder().setCustomId('mn:cash').setEmoji('💰').setStyle(ButtonStyle.Success).setDisabled(k < 1)
+        ctl.addComponents(new ButtonBuilder().setCustomId('mn:cash').setEmoji('<a:eira_coin:1574962469946925106>').setStyle(ButtonStyle.Success).setDisabled(k < 1)
             .setLabel(k < 1 ? 'Rút tiền (mở ít nhất 1 ô)' : `Rút ${num(mn.payoutOf(g))} Eira (${x(mn.currentMult(g))})`));
     } else {
         ctl.addComponents(

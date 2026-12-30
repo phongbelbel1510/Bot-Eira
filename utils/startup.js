@@ -351,7 +351,7 @@ function payout(s, te) {
     s.paid += out;
     for (const h of holders(s.id)) {
         addEira(h.user_id, per * h.shares);
-        notify(h.user_id, `💰 Dự án **${s.name}** (#${s.id}) chia cổ tức: **+${num(per * h.shares)}** Eira (${num(per)} / cổ phần, đã trừ thuế).`, te);
+        notify(h.user_id, `<a:eira_coin:1574962469946925106> Dự án **${s.name}** (#${s.id}) chia cổ tức: **+${num(per * h.shares)}** Eira (${num(per)} / cổ phần, đã trừ thuế).`, te);
     }
 }
 

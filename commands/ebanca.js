@@ -20,7 +20,7 @@ module.exports = {
         if (args.length === 1 && args[0].toLowerCase() === 'all') {
             const r = sellAll(id);
             if (!r.count) return msg.reply('Túi cá trống, không có gì để bán.');
-            return msg.reply(`💰 Đã bán **${num(r.count)}** món, nhận **${eira(r.total)}**.`);
+            return msg.reply(`<a:eira_coin:1574962469946925106> Đã bán **${num(r.count)}** món, nhận **${eira(r.total)}**.`);
         }
 
         // ebanca <số> [<số> ...]
@@ -43,6 +43,6 @@ module.exports = {
             return `${icon} ${b.species} ×${num(b.qty)} — ${eira(b.value)}`;
         });
         if (r.sold.length > 15) lines.push(`... và ${r.sold.length - 15} loại khác`);
-        return msg.reply(`💰 Đã bán **${num(r.count)}** món, nhận **${eira(r.total)}**:\n${lines.join('\n')}`);
+        return msg.reply(`<a:eira_coin:1574962469946925106> Đã bán **${num(r.count)}** món, nhận **${eira(r.total)}**:\n${lines.join('\n')}`);
     },
 };
